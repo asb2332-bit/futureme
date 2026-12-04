@@ -2,13 +2,13 @@ class Api::CollaboratorsController < ApplicationController
   before_action :require_login
 
   def create
-    capsule = current_user.capsules.find(params[:capsule_id])
+    capsule = editable_capsules.find(params[:capsule_id])
     invitation = nil
     capsule.with_lock do
       return render json: { error: "Only drafts can have collaborators added." }, status: :unprocessable_entity unless capsule.draft?
       invitation = capsule.capsule_invitations.new(email: params[:email].to_s)
-      if invitation.email == current_user.email_address
-        return render json: { error: "You already own this capsule." }, status: :unprocessable_entity
+      if invitation.email == capsule.user.email_address
+        return render json: { error: "The owner already has access to this capsule." }, status: :unprocessable_entity
       end
       unless invitation.valid?
         return render json: { error: "Enter a valid email address." }, status: :unprocessable_entity
@@ -37,5 +37,11 @@ class Api::CollaboratorsController < ApplicationController
       invitation.destroy!
     end
     head :no_content
+  end
+
+  private
+
+  def editable_capsules
+    Capsule.where(user_id: current_user.id).or(Capsule.where(draft: true, id: CapsuleEditor.where(user_id: current_user.id).select(:capsule_id)))
   end
 end

@@ -195,6 +195,7 @@ a { color: inherit; }
 .rm { border: 0; background: transparent; color: var(--red); font-size: 13px; padding: 0; text-decoration: underline; cursor: pointer; align-self: flex-start; }
 .errors { margin: 0; padding: 10px 12px 10px 28px; border-left: 3px solid var(--red); color: var(--red); font-size: 14px; background: #fdf1ef; }
 .collaboration-status { margin: 0; padding: 8px 10px; border-left: 3px solid var(--blue); background: #eef2f8; color: var(--muted); font-size: 12px; }
+.seal-schedule-banner { margin: 0 0 18px; padding: 11px 14px; border-left: 3px solid var(--red); background: var(--paper); font-weight: 600; }
 
 /* guided create flow */
 .create-app { max-width: 1240px; }
@@ -450,3 +451,14 @@ body { margin: 0; }
   color: #72241e;
   overflow-wrap: anywhere;
 }
+
+#seal-notice { max-width: 390px; border: 0; border-radius: var(--radius); padding: 28px; color: var(--ink); box-shadow: var(--shadow); }
+#seal-notice::backdrop { background: rgb(20 30 45 / 45%); }
+#seal-notice h2 { margin-top: 0; }
+#seal-notice p { color: var(--muted); }
+#seal-notice form { margin-top: 22px; }
+.confirmation-dialog { max-width: 390px; border: 0; border-radius: var(--radius); padding: 28px; color: var(--ink); box-shadow: var(--shadow); }
+.confirmation-dialog::backdrop { background: rgb(20 30 45 / 45%); }
+.confirmation-dialog h2 { margin-top: 0; }
+.confirmation-dialog p { color: var(--muted); }
+.confirmation-dialog form { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }

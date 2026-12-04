@@ -37,7 +37,6 @@ function lockedActionsHTML(capsule, csrfToken) {
   return `<div class="owner-actions">
     <p class="eyebrow">${capsule.owner ? "Owned by your account" : "Shared with you"}</p>
     <div class="row">
-      <a class="btn sm quiet" href="/create.html?id=${encodeURIComponent(capsule.id)}">Edit capsule</a>
       ${capsule.owner ? `<form class="delete-capsule-form" action="${deleteAction}" method="post">
         <input type="hidden" name="authenticity_token" value="${esc(csrfToken)}">
         <button class="btn sm danger" type="submit">Delete capsule</button>
@@ -47,9 +46,10 @@ function lockedActionsHTML(capsule, csrfToken) {
 }
 
 function bindLockedActions() {
-  document.querySelector(".delete-capsule-form")?.addEventListener("submit", (event) => {
-    if (!window.confirm("Delete this capsule? This cannot be undone.")) event.preventDefault();
-  });
+  const form = document.querySelector(".delete-capsule-form");
+  if (!form) return;
+  form.addEventListener("submit", (event) => { event.preventDefault(); document.querySelector("#delete-capsule-confirm").showModal(); });
+  document.querySelector("#confirm-delete-capsule").onclick = () => form.submit();
 }
 
 function showLocked(capsule, csrfToken) {
@@ -254,7 +254,6 @@ function showOpened(capsule) {
         ${unplacedMediaHTML(capsule)}
         ${(capsule.documents || []).map(doc => `<p><a href="${esc(doc.url)}">${esc(doc.name)}</a></p>`).join("")}
         <div class="row">
-          ${capsule.owner ? `<a class="btn sm quiet" href="/create.html?id=${encodeURIComponent(capsule.id)}">Edit capsule</a>` : ""}
           <a class="btn primary" href="/create.html">Seal another</a>
         </div>
       </div>

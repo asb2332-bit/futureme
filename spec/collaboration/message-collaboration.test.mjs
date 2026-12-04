@@ -234,6 +234,15 @@ test("a server rejection stops retries and keeps the unsaved message in memory",
   assert.ok(!statuses.some(({ status }) => status === "saved"));
 });
 
+test("deleted and revoked collaboration errors notify the editor", () => {
+  const reasons = [];
+  const client = new MessageCollaboration({ capsuleId: 12, csrfToken: "csrf", location: { hostname: "localhost" }, onAccessLost: (reason) => reasons.push(reason) });
+  client.fail("This capsule was deleted by its owner");
+  const revoked = new MessageCollaboration({ capsuleId: 12, csrfToken: "csrf", location: { hostname: "localhost" }, onAccessLost: (reason) => reasons.push(reason) });
+  revoked.fail("Collaboration access was revoked");
+  assert.deepEqual(reasons, ["deleted", "revoked"]);
+});
+
 test("reconnect keeps pending updates and sends them after the new sync", async () => {
   Socket.instances = [];
   const statuses = [];

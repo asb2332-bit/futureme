@@ -64,6 +64,16 @@ npm run collaboration
 
 It listens only on `127.0.0.1:3001` by default and uses the same PostgreSQL defaults as `config/database.yml` (`POSTGRES_PORT=5433`). Connect local WebSocket clients to `ws://127.0.0.1:3001/collaboration` (production is reverse-proxied at `/collaboration`); the first frame must be the documented `auth` JSON frame. Tokens are sent only in that frame, never in the WebSocket URL.
 
+### Automatic sealing
+
+Scheduled seals are processed by a small Rails/PostgreSQL poller. Run it in a third terminal locally:
+
+```sh
+bin/rails runner "DueCapsuleSealer.run"
+```
+
+It checks due capsules every 15 seconds. Production must run the same command as one worker process.
+
 Production requires a reverse proxy that terminates TLS and forwards to loopback, plus these settings:
 
 ```dotenv

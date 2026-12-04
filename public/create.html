@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Create a capsule · FutureMe</title>
-  <link rel="stylesheet" href="/app.css?v=message-collaboration-2">
+  <link rel="stylesheet" href="/app.css?v=collaboration-controls-3">
   <link rel="stylesheet" href="/auth.css">
   <script src="/auth.js?v=frontend-port-1" defer></script>
   <script src="/postal.js?v=frontend-port-1" defer></script>
   <script src="/drive-import.js" defer></script>
   <script src="/create-poster.js?v=message-collaboration-2" defer></script>
   <script src="/create-collaboration.js?v=message-collaboration-2" defer></script>
-  <script src="/create.js?v=message-collaboration-2" defer></script>
+  <script src="/create.js?v=collaboration-controls-3" defer></script>
   <script src="/recipient-preview.js" defer></script>
 </head>
 <body>
@@ -33,6 +33,7 @@
       <button type="button" data-show-step="design" disabled><span>02</span> Design</button>
       <button type="button" data-show-step="deliver" disabled><span>03</span> Deliver</button>
     </nav>
+    <p id="seal-schedule-status" class="seal-schedule-banner" role="status" aria-live="polite" hidden></p>
     <div class="desk">
       <div class="stage">
         <div id="poster-preview" class="poster-preview"></div>
@@ -81,7 +82,12 @@
         </section>
         <section data-step="deliver" hidden>
           <h2><span>03</span>Delivery</h2>
-          <label class="fld">Unlock at<input id="unlock-at" type="datetime-local"></label>
+          <div class="two" aria-describedby="unlock-at-help">
+            <label class="fld">Unlock date<input id="unlock-date" type="date"></label>
+            <label class="fld">Unlock time<select id="unlock-time"><option value="">Choose a date first</option></select></label>
+          </div>
+          <input id="unlock-at" type="hidden">
+          <small id="unlock-at-help">Today’s unavailable times are omitted; choose a time more than five minutes from now.</small>
           <div id="delivery-recipients">
           <h3>Send it to someone</h3>
           <p class="recipient-help">Recipients receive an email when you seal the capsule and another when it unlocks. They must sign in with the listed email address.</p>
@@ -92,7 +98,8 @@
           <ul id="recipient-list" class="recipient-list" aria-label="Email recipients"></ul>
           </div>
           <button type="button" class="btn quiet" data-show-step="design">← Back to Design</button>
-          <button id="seal-capsule" class="btn seal" type="button"><span class="dot" aria-hidden="true">FM</span>Seal the capsule</button>
+          <button id="seal-capsule" class="btn seal" type="button"><span class="dot" aria-hidden="true">FM</span>Seal automatically in 5 minutes</button>
+          <button id="cancel-seal-schedule" class="btn quiet" type="button" hidden>Cancel scheduled seal</button>
         </section>
         <div class="editor-actions">
           <a id="cancel-edit" class="btn quiet" href="/">Cancel</a>
@@ -103,6 +110,16 @@
         </div>
       </aside>
     </div>
+    <dialog id="seal-notice" aria-labelledby="seal-notice-title">
+      <h2 id="seal-notice-title">This capsule is scheduled to seal</h2>
+      <p id="seal-notice-message" role="status" aria-live="polite"></p>
+      <form method="dialog"><button class="btn primary">Continue editing</button></form>
+    </dialog>
+    <dialog id="delete-capsule-confirm" class="confirmation-dialog" aria-labelledby="delete-capsule-confirm-title">
+      <h2 id="delete-capsule-confirm-title">Delete this capsule?</h2>
+      <p>This permanently removes the capsule and its uploaded media.</p>
+      <form method="dialog"><button class="btn quiet">Keep capsule</button><button id="confirm-delete-edit" class="btn danger" value="confirm">Delete capsule</button></form>
+    </dialog>
   </main>
 </body>
 </html>

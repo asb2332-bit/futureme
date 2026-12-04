@@ -3,7 +3,7 @@ class Api::CapsulesController < ApplicationController
 
   before_action :require_login
 
-  before_action :set_capsule, only: %i[show update destroy]
+  before_action :set_capsule, only: %i[show update destroy schedule_seal cancel_seal]
 
   def index
     capsules = accessible_capsules.order(created_at: :desc)
@@ -79,12 +79,14 @@ class Api::CapsulesController < ApplicationController
 
   def show
     editing = params[:editing] == "true"
-    return head :not_found if editing && !accessible_capsules.exists?(@capsule.id)
+    return head :not_found if editing && (!@capsule.draft? || !accessible_capsules.exists?(@capsule.id))
     capsule_data = capsule_json(@capsule, include_message: editing || @capsule.unlocked?)
     capsule_data[:owner] = @capsule.user_id == current_user.id
+    if editing
+      capsule_data[:collaborators] = @capsule.capsule_invitations.map { |invitation| { id: invitation.id, email: invitation.email, accepted: invitation.accepted_at.present? } }
+    end
     if editing && @capsule.user_id == current_user.id
       capsule_data[:recipient_emails] = @capsule.recipients.pluck(:email)
-      capsule_data[:collaborators] = @capsule.capsule_invitations.map { |invitation| { id: invitation.id, email: invitation.email, accepted: invitation.accepted_at.present? } }
     end
     if editing
       capsule_data[:media_byte_size] = capsule_data.fetch(:media_attachments, []).sum { |attachment| attachment[:size] }
@@ -93,8 +95,31 @@ class Api::CapsulesController < ApplicationController
     render json: capsule_data
   end
 
+  def schedule_seal
+    @capsule.with_lock do
+      return render json: { error: "Only the owner can schedule sealing." }, status: :forbidden unless @capsule.user_id == current_user.id
+      return render json: { error: "This capsule has already been sealed." }, status: :conflict unless @capsule.draft?
+      return render json: { error: "This capsule is already scheduled to seal." }, status: :conflict if @capsule.seal_at
+      return render json: { errors: { base: ["Set an unlock time at least five minutes from now and finish the title and message before scheduling sealing."] } }, status: :unprocessable_entity unless CapsuleSealer.schedulable?(@capsule, at: 5.minutes.from_now)
+
+      @capsule.update!(seal_at: 5.minutes.from_now)
+    end
+    render json: { seal_at: @capsule.seal_at }
+  end
+
+  def cancel_seal
+    @capsule.with_lock do
+      return render json: { error: "Only the owner can cancel scheduled sealing." }, status: :forbidden unless @capsule.user_id == current_user.id
+      return render json: { error: "This capsule is not scheduled to seal." }, status: :unprocessable_entity unless @capsule.draft? && @capsule.seal_at
+
+      @capsule.update!(seal_at: nil)
+    end
+    head :no_content
+  end
+
   def update
     @capsule.with_lock do
+      return render json: { error: "A sealed capsule cannot be edited." }, status: :conflict unless @capsule.draft?
       if @capsule.user_id != current_user.id
         raise ActiveRecord::RecordNotFound unless @capsule.draft? && @capsule.capsule_editors.exists?(user: current_user)
         if params[:capsule]&.key?(:draft) && ActiveModel::Type::Boolean.new.cast(params.dig(:capsule, :draft)) != true
@@ -116,6 +141,12 @@ class Api::CapsulesController < ApplicationController
   end
 
   private def update_capsule
+    if collaboration_draft? && params.dig(:capsule, :draft).to_s == "false"
+      return render json: { error: "Shared capsules seal automatically after the five-minute notice." }, status: :conflict
+    end
+    if @capsule.seal_at && delivery_settings_submitted?
+      return render json: { error: "Cancel scheduled sealing before changing delivery settings." }, status: :conflict
+    end
     if collaboration_draft? && collaboration_content_submitted?
       return render json: { error: "This shared draft is edited through collaboration; reload instead of submitting the poster." }, status: :conflict
     end
@@ -166,7 +197,7 @@ class Api::CapsulesController < ApplicationController
   private
 
   def set_capsule
-    capsule_id = params[:id]
+    capsule_id = params[:id] || params[:capsule_id]
     scope = action_name == "destroy" ? current_user.capsules : accessible_capsules
     @capsule = scope.find_by(id: capsule_id)
     if !@capsule && action_name == "show"
@@ -249,6 +280,7 @@ class Api::CapsulesController < ApplicationController
       contents: { notes: Array(capsule.design["sealed_blocks"]).count { |block| block.is_a?(Hash) && block["text"].present? }, photos: capsule.images.count + Array(capsule.design["remote_image_urls"]).size, audio: capsule.audio.count, video: capsule.video.count },
       title: capsule.title,
       unlock_at: capsule.unlock_at,
+      seal_at: capsule.seal_at,
       created_at: capsule.created_at,
       locked: !unlocked,
       message: message,

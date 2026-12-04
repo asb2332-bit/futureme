@@ -14,6 +14,7 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
 const HEARTBEAT_TIMEOUT_MS = 10_000;
 
 export class UnauthorizedError extends Error {}
+export class DeletedCapsuleError extends Error {}
 export class ClientError extends Error {}
 
 function envInteger(environment, name, fallback, maximum) {
@@ -238,11 +239,12 @@ export class CollaborationStore {
       await client.query("BEGIN");
       // This lock must remain first: Rails sealing and collaborator removal use it too.
       const capsuleResult = await client.query(
-        "SELECT id, user_id, draft, title, message, design FROM capsules WHERE id = $1 FOR UPDATE",
+        "SELECT id, user_id, draft, title, message, design, seal_at FROM capsules WHERE id = $1 FOR UPDATE",
         [capsuleId]
       );
       const capsule = capsuleResult.rows[0];
-      if (!capsule || !capsule.draft) throw new UnauthorizedError();
+      if (!capsule) throw new DeletedCapsuleError();
+      if (!capsule.draft) throw new UnauthorizedError();
       if (String(capsule.user_id) !== String(userId)) {
         const editor = await client.query(
           "SELECT 1 FROM capsule_editors WHERE capsule_id = $1 AND user_id = $2",
@@ -320,6 +322,9 @@ export class CollaborationStore {
         if (types.some((type, index) => type !== poster.get(["title", "theme", "blocks", "deleted"][index]))) throw new Error("Shared type replaced");
         for (const [id, type] of priorBlocks) if (types[2].get(id) !== type) throw new Error("Block replaced");
         next = validatePoster(document, this.options);
+        if (capsule.seal_at && (!next.title.trim() || (!next.message.trim() && !next.blocks.some((block) => block.kind === "text" && !next.deleted.has(block.id) && block.visible && block.text.trim())))) {
+          throw new Error("Scheduled capsules need a title and message");
+        }
         for (const id of before.deleted) if (!next.deleted.has(id)) throw new Error("Deletion reversed");
         const referenced = [...new Set(next.blocks.map((block) => block.attachment_id).filter(Boolean))];
         if (referenced.length) {
@@ -548,7 +553,7 @@ export async function startGateway(config = configFromEnvironment()) {
               store.transaction(current.capsuleId, current.userId, async (client) => {
                 const renewed = await client.query("UPDATE capsule_editor_leases SET expires_at = NOW() + INTERVAL '75 seconds', updated_at = NOW() WHERE connection_id = $1 AND expires_at > NOW()", [current.leaseId]);
                 if (!renewed.rowCount) throw new UnauthorizedError();
-              }).catch(() => closeConnection("Collaboration access was revoked"));
+              }).catch((error) => closeConnection(error instanceof DeletedCapsuleError ? "This capsule was deleted by its owner" : "Collaboration access was revoked"));
             }, 20_000);
           });
           clearTimeout(authTimer);
@@ -557,7 +562,7 @@ export async function startGateway(config = configFromEnvironment()) {
             removeConnection();
           });
         } catch (error) {
-          closeConnection(error instanceof ClientError ? error.message : "Collaboration access denied");
+          closeConnection(error instanceof DeletedCapsuleError ? "This capsule was deleted by its owner" : error instanceof UnauthorizedError ? "Collaboration access was revoked" : error instanceof ClientError ? error.message : "Collaboration access denied");
         } finally {
           authenticating = false;
         }
@@ -585,7 +590,9 @@ export async function startGateway(config = configFromEnvironment()) {
             () => safeJsonSend(socket, { type: "ack", id: message.id, revision: result.revision }));
         });
       } catch (error) {
-        if (error instanceof UnauthorizedError) {
+        if (error instanceof DeletedCapsuleError) {
+          closeConnection("This capsule was deleted by its owner");
+        } else if (error instanceof UnauthorizedError) {
           closeConnection("Collaboration access was revoked");
         } else {
           safeJsonSend(socket, { type: "error", message: error instanceof ClientError ? error.message : "Unable to save update" });

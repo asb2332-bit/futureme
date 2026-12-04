@@ -107,6 +107,8 @@ Given("an owner and accepted collaborator are signed in to a shared draft") do
     click_button "Accept invitation"
     expect(page).to have_current_path("/create.html?id=#{@collaboration_capsule.id}")
     wait_for_collaboration
+    expect(page).not_to have_css(".create-steps [data-show-step='deliver']", visible: :visible)
+    expect(page).not_to have_button("Seal automatically in 5 minutes", visible: :visible)
   end
 
   expect(@collaboration_capsule.capsule_editors.where(user: @collaboration_editor)).to exist
@@ -149,11 +151,12 @@ end
 When("the owner seals the shared draft") do
   using_session(:collaboration_owner) do
     find(".create-steps [data-show-step='deliver']").click
-    unlock_at = find("#unlock-at")
-    page.execute_script("arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('input', { bubbles: true }))", unlock_at, 1.day.from_now.strftime("%Y-%m-%dT%H:%M"))
-    click_button "Seal the capsule"
-    expect(page).to have_current_path(/capsule\.html/, wait: 10)
+    set_unlock_time(1.day.from_now)
+    click_button "Seal automatically in 5 minutes"
+    expect(page).to have_content("will seal automatically", wait: 10)
   end
+  @collaboration_capsule.reload.update!(seal_at: 1.second.ago)
+  DueCapsuleSealer.run_once
   expect(@collaboration_capsule.reload).not_to be_draft
 end
 
@@ -163,6 +166,17 @@ Then("the collaborator can no longer persist {string}") do |message|
     expect(page).to have_css("#collaboration-status", text: /Poster collaboration (stopped|is disconnected)/, visible: true, wait: 10)
   end
   expect(@collaboration_capsule.reload.message).not_to eq(message)
+end
+
+def set_unlock_time(value)
+  page.execute_script(<<~JS, value.strftime("%Y-%m-%d"), value.strftime("%H:%M"))
+    const date = document.querySelector("#unlock-date");
+    const time = document.querySelector("#unlock-time");
+    date.value = arguments[0];
+    date.dispatchEvent(new Event("change", { bubbles: true }));
+    time.value = arguments[1];
+    time.dispatchEvent(new Event("change", { bubbles: true }));
+  JS
 end
 
 def collaboration_block_geometry(label)
@@ -219,12 +233,13 @@ When("the owner adds a recipient and seals the shared draft") do
     fill_in "Recipient email", with: @collaboration_recipient_email
     click_button "Add recipient"
     expect(page).to have_content(@collaboration_recipient_email)
-    unlock_at = find("#unlock-at")
-    page.execute_script("arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('input', { bubbles: true })); arguments[0].dispatchEvent(new Event('change', { bubbles: true }))", unlock_at, 1.day.from_now.strftime("%Y-%m-%dT%H:%M"))
-    expect(find_button("Seal the capsule")).not_to be_disabled
-    click_button "Seal the capsule"
-    expect(page).to have_current_path(/capsule\.html/, wait: 10)
+    set_unlock_time(1.day.from_now)
+    expect(find_button("Seal automatically in 5 minutes")).not_to be_disabled
+    click_button "Seal automatically in 5 minutes"
+    expect(page).to have_content("will seal automatically", wait: 10)
   end
+  @collaboration_capsule.reload.update!(seal_at: 1.second.ago)
+  DueCapsuleSealer.run_once
 end
 
 Then("the sealed capsule sends the recipient output") do

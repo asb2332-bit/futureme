@@ -36,6 +36,7 @@ RSpec.describe 'Capsule collaborators', type: :request do
     expect(response).to have_http_status(:redirect)
     get api_capsule_path(capsule), params: { editing: true }
     expect(response.parsed_body).to include('message' => '', 'owner' => false)
+    expect(response.parsed_body.fetch('collaborators')).to include(include('id' => invitation.id, 'email' => editor.email_address, 'accepted' => true))
     patch api_capsule_path(capsule), params: { capsule: { title: 'Edited', draft: true, lock_version: capsule.reload.lock_version } }, as: :json
     expect(response).to have_http_status(:ok)
     patch api_capsule_path(capsule), params: { capsule: { draft: false, lock_version: capsule.reload.lock_version } }, as: :json
@@ -45,6 +46,9 @@ RSpec.describe 'Capsule collaborators', type: :request do
     patch api_capsule_path(capsule), params: { capsule: { unlock_at: 1.day.from_now, lock_version: capsule.reload.lock_version } }, as: :json
     expect(response).to have_http_status(:forbidden)
     post api_capsule_collaborators_path(capsule), params: { email: stranger.email_address }, as: :json
+    expect(response).to have_http_status(:created)
+    collaborator_invitation = capsule.capsule_invitations.find_by!(email: stranger.email_address)
+    delete api_capsule_collaborator_path(capsule, collaborator_invitation), as: :json
     expect(response).to have_http_status(:not_found)
     post logout_path
     login(owner)

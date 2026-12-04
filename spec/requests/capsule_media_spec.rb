@@ -135,8 +135,13 @@ RSpec.describe "Capsule media", type: :request do
     expect(response).to have_http_status(:created)
     expect(capsule.reload.lock_version).to eq(version)
 
-    patch api_capsule_path(capsule), params: { capsule: { draft: false, unlock_at: 1.day.from_now, lock_version: version } }, as: :json
+    patch api_capsule_path(capsule), params: { capsule: { unlock_at: 1.day.from_now, lock_version: version } }, as: :json
     expect(response).to have_http_status(:ok)
+
+    post "/api/capsules/#{capsule.id}/seal_schedule", as: :json
+    expect(response).to have_http_status(:ok)
+    capsule.reload.update!(seal_at: 1.second.ago)
+    DueCapsuleSealer.run_once
     expect(capsule.reload).not_to be_draft
   end
 

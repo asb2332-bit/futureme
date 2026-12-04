@@ -25,6 +25,8 @@ Rails.application.routes.draw do
       get "media", to: "capsule_media#index"
       post "media", to: "capsule_media#create"
       delete "media/:id", to: "capsule_media#destroy", as: :medium
+      post "seal_schedule", to: "capsules#schedule_seal"
+      delete "seal_schedule", to: "capsules#cancel_seal"
       resource :collaboration_session, only: :create
       resources :collaborators, only: %i[create destroy]
     end

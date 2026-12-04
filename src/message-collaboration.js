@@ -39,13 +39,14 @@ function replaceText(text, value) {
 export { Y };
 
 export class MessageCollaboration {
-  constructor({ capsuleId, csrfToken, onMessage, onChange, onSelection, onStatus, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, location = globalThis.location, retryDelay = 1000 }) {
+  constructor({ capsuleId, csrfToken, onMessage, onChange, onSelection, onStatus, onAccessLost, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, location = globalThis.location, retryDelay = 1000 }) {
     this.capsuleId = capsuleId;
     this.csrfToken = csrfToken;
     this.onMessage = onMessage;
     this.onChange = onChange;
     this.onSelection = onSelection;
     this.onStatus = onStatus;
+    this.onAccessLost = onAccessLost;
     this.fetch = fetchImpl.bind(globalThis);
     this.WebSocket = WebSocketImpl;
     this.url = collaborationUrl(location);
@@ -195,6 +196,8 @@ export class MessageCollaboration {
   }
 
   fail(message) {
+    const reason = message === "This capsule was deleted by its owner" ? "deleted" : message === "Collaboration access was revoked" ? "revoked" : null;
+    if (reason) this.onAccessLost?.(reason);
     this.failed = true;
     this.failureMessage = message;
     this.stopped = true;

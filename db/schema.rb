@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_05_010000) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_05_020000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -114,6 +114,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_05_010000) do
     t.integer "lock_version", default: 0, null: false
     t.boolean "draft", default: false, null: false
     t.string "creation_request_id"
+    t.datetime "seal_at"
+    t.index ["seal_at"], name: "index_capsules_on_seal_at"
     t.index ["user_id", "creation_request_id"], name: "index_capsules_on_user_id_and_creation_request_id", unique: true, where: "(creation_request_id IS NOT NULL)"
     t.index ["user_id"], name: "index_capsules_on_user_id"
   end
@@ -127,7 +129,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_05_010000) do
     t.string "google_uid"
     t.index ["email_address"], name: "index_users_on_email_address", unique: true
     t.index ["google_uid"], name: "index_users_on_google_uid", unique: true
-    t.check_constraint "role::text = ANY (ARRAY['user'::character varying, 'admin'::character varying]::text[])", name: "users_valid_role"
+    t.check_constraint "role::text = ANY (ARRAY['user'::character varying::text, 'admin'::character varying::text])", name: "users_valid_role"
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
