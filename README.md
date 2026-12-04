@@ -49,30 +49,35 @@ bundle install
 npm ci
 npm run build
 bin/rails db:prepare
-bin/rails server
 ```
 
-Open <http://localhost:3000>.
+Then keep these services running in separate terminals:
+
+```sh
+# Terminal 1 — Rails app
+bin/rails server
+
+# Terminal 2 — required for live collaborator editing
+npm run collaboration
+
+# Terminal 3 — required to seal capsules after their five-minute countdown
+bin/rails runner "DueCapsuleSealer.run"
+
+# Terminal 4 — required for recipient unlock notifications
+bin/notify-recipients
+```
+
+Open <http://localhost:3000>. The collaboration gateway listens on `127.0.0.1:3001` by default and uses the same PostgreSQL defaults as `config/database.yml` (`POSTGRES_PORT=5433`). Without Terminal 2, the app still loads saved capsules but collaborators cannot live-sync edits. The seal worker checks due capsules every 15 seconds.
+
+In development, outgoing email is written to `tmp/mails` unless SMTP is configured below.
 
 ### Collaboration gateway
 
-The Yjs collaboration gateway is a separate, single-instance process. Start Rails first (it verifies short-lived collaboration tokens), then run this in another terminal:
-
-```sh
-npm run collaboration
-```
-
-It listens only on `127.0.0.1:3001` by default and uses the same PostgreSQL defaults as `config/database.yml` (`POSTGRES_PORT=5433`). Connect local WebSocket clients to `ws://127.0.0.1:3001/collaboration` (production is reverse-proxied at `/collaboration`); the first frame must be the documented `auth` JSON frame. Tokens are sent only in that frame, never in the WebSocket URL.
+The Yjs gateway is a separate, single-instance process. Rails verifies its short-lived collaboration tokens. Connect local WebSocket clients to `ws://127.0.0.1:3001/collaboration` (production is reverse-proxied at `/collaboration`); the first frame must be the documented `auth` JSON frame. Tokens are sent only in that frame, never in the WebSocket URL.
 
 ### Automatic sealing
 
-Scheduled seals are processed by a small Rails/PostgreSQL poller. Run it in a third terminal locally:
-
-```sh
-bin/rails runner "DueCapsuleSealer.run"
-```
-
-It checks due capsules every 15 seconds. Production must run the same command as one worker process.
+Production must run `bin/rails runner "DueCapsuleSealer.run"` as one worker process.
 
 Production requires a reverse proxy that terminates TLS and forwards to loopback, plus these settings:
 
@@ -116,12 +121,6 @@ FUTUREME_SMTP_HOST=smtp.example.com
 FUTUREME_SMTP_PORT=587
 FUTUREME_SMTP_USER=your-smtp-username
 FUTUREME_SMTP_PASSWORD=your-smtp-password
-```
-
-Recipient unlock notifications need a scheduled job. In local development, run this in a second terminal:
-
-```sh
-bin/notify-recipients
 ```
 
 In production, schedule `bin/rails capsules:notify_recipients` regularly. The job sends pending seal notices and unlock notices.

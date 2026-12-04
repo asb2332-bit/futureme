@@ -148,7 +148,8 @@ export class MessageCollaboration {
   connect() {
     if (this.stopped || this.socket) return;
     const connection = ++this.connection;
-    this.status(this.synced ? "reconnecting" : "connecting");
+    if (this.synced) this.status("reconnecting");
+    else if (connection === 1) this.status("connecting");
     this.fetch(`/api/capsules/${encodeURIComponent(this.capsuleId)}/collaboration_session`, {
       method: "POST", headers: { "X-CSRF-Token": this.csrfToken }
     }).then(async (response) => {
