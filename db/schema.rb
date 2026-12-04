@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_11_22_115356) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_04_065224) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -51,6 +51,15 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_22_115356) do
     t.index ["capsule_id", "user_id"], name: "index_capsule_activities_on_capsule_id_and_user_id", unique: true
     t.index ["capsule_id"], name: "index_capsule_activities_on_capsule_id"
     t.index ["user_id"], name: "index_capsule_activities_on_user_id"
+  end
+
+  create_table "capsule_collaboration_documents", force: :cascade do |t|
+    t.bigint "capsule_id", null: false
+    t.binary "state", null: false
+    t.bigint "revision", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["capsule_id"], name: "index_capsule_collaboration_documents_on_capsule_id", unique: true
   end
 
   create_table "capsule_editors", force: :cascade do |t|
@@ -110,6 +119,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_22_115356) do
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "capsule_activities", "capsules", on_delete: :cascade
   add_foreign_key "capsule_activities", "users", on_delete: :cascade
+  add_foreign_key "capsule_collaboration_documents", "capsules", on_delete: :cascade
   add_foreign_key "capsule_editors", "capsules", on_delete: :cascade
   add_foreign_key "capsule_editors", "users", on_delete: :cascade
   add_foreign_key "capsule_invitations", "capsules", on_delete: :cascade

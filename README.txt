@@ -54,8 +54,22 @@ REQUIREMENTS
 RUN LOCALLY
 ===========
 
+The app loads `.env` automatically in development, and Docker Compose also uses
+it. The file is gitignored; create it locally after cloning:
+
   git clone https://github.com/asb2332-bit/futureme.git
   cd futureme
+  touch .env
+
+No values are required for the default local setup. To override the database
+port (for example, if 5433 is in use), add this to `.env` before running Docker:
+
+  POSTGRES_PORT=5434
+
+Use the same port for Docker and Rails; the app reads `POSTGRES_PORT` from
+`.env`. Other optional integration values are listed below. Never commit this
+file or put production secrets in it.
+
   docker compose up -d db
   bundle install
   npm ci
@@ -72,18 +86,20 @@ Stop the local database when finished:
 OPTIONAL INTEGRATIONS
 =====================
 
-Development uses local storage for uploads by default. Add these values to an
-uncommitted .env file to use Cloudinary and Google Drive import:
+Development uses local storage for uploads by default. Add these values to the
+local `.env` file to use Cloudinary and Google Drive import, then restart the
+Rails server:
 
   CLOUDINARY_CLOUD_NAME=your-cloud-name
   CLOUDINARY_API_KEY=your-api-key
   CLOUDINARY_API_SECRET=your-api-secret
   GOOGLE_CLIENT_ID=your-google-client-id
+  GOOGLE_CLIENT_SECRET=your-google-client-secret
   GOOGLE_PICKER_API_KEY=your-google-picker-api-key
   GOOGLE_CLOUD_PROJECT_NUMBER=your-google-project-number
 
-Configure SMTP to send owner and recipient emails instead of writing them to
-tmp/mails:
+Add the following to `.env` and restart the Rails server to send owner and
+recipient emails instead of writing them to tmp/mails:
 
   FUTUREME_PUBLIC_URL=https://your-futureme-domain.example
   FUTUREME_MAIL_FROM=verified-sender@example.com

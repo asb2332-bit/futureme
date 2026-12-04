@@ -34,6 +34,17 @@ RSpec.describe 'Capsules API', type: :request do
     expect(response_body.dig('errors', 'base')).to include('You can only create up to 5 capsules.')
   end
 
+  it 'rejects blank titles when creating or updating a draft' do
+    post api_capsules_path, params: { capsule: { title: '  ', message: '', draft: true } }, as: :json
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(user.capsules.count).to eq(0)
+
+    capsule = user.capsules.create!(title: 'Draft', message: '', draft: true)
+    patch api_capsule_path(capsule), params: { capsule: { title: '  ' } }, as: :json
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(capsule.reload.title).to eq('Draft')
+  end
+
   it 'creates a locked capsule without exposing its message' do
     expect {
       post api_capsules_path, params: { capsule: { title: 'Graduation', message: 'Proud of you!', unlock_at: 1.day.from_now } }, as: :json
@@ -297,5 +308,53 @@ RSpec.describe 'Capsules API', type: :request do
 
     expect(response_body).to include('locked' => false, 'message' => 'Surprise!')
     expect(response_body.fetch('design').fetch('sealed_blocks')).to eq(design['sealed_blocks'])
+  end
+
+  it 'keeps the committed shared message when a draft is saved or sealed' do
+    capsule = user.capsules.create!(title: 'Draft', message: 'Committed text', draft: true)
+    CapsuleCollaborationDocument.create!(capsule: capsule, state: 'yjs')
+
+    patch api_capsule_path(capsule), params: { capsule: { title: 'Renamed', message: 'Stale browser text', draft: true,
+      lock_version: capsule.lock_version } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(capsule.reload.message).to eq('Committed text')
+
+    patch api_capsule_path(capsule), params: { capsule: { draft: false, message: 'Still stale', unlock_at: 1.day.from_now,
+      lock_version: capsule.lock_version } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(capsule.reload).to have_attributes(draft: false, message: 'Committed text')
+  end
+
+  it 'allows the owner to edit a sealed capsule message after collaboration' do
+    capsule = user.capsules.create!(title: 'Sealed', message: 'Original', unlock_at: 1.day.from_now)
+    CapsuleCollaborationDocument.create!(capsule: capsule, state: 'yjs')
+
+    patch api_capsule_path(capsule), params: { capsule: { message: 'Owner edit', lock_version: capsule.lock_version } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(capsule.reload.message).to eq('Owner edit')
+  end
+
+  it 'validates an empty committed shared message when sealing' do
+    capsule = user.capsules.create!(title: 'Draft', message: '', draft: true)
+    CapsuleCollaborationDocument.create!(capsule: capsule, state: 'yjs')
+
+    patch api_capsule_path(capsule), params: { capsule: { draft: false, message: 'Stale browser text', unlock_at: 1.day.from_now,
+      lock_version: capsule.lock_version } }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response_body.fetch('errors')).to have_key('message')
+    expect(capsule.reload).to have_attributes(draft: true, message: '')
+  end
+
+  it 'continues to save message text for drafts without a collaboration document' do
+    capsule = user.capsules.create!(title: 'Draft', message: 'Original', draft: true)
+
+    patch api_capsule_path(capsule), params: { capsule: { message: 'Browser text', lock_version: capsule.lock_version } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(capsule.reload.message).to eq('Browser text')
   end
 end

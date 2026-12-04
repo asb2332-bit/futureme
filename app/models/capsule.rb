@@ -10,6 +10,9 @@ class Capsule < ApplicationRecord
 
   belongs_to :user, optional: true
   has_many :recipients, class_name: "CapsuleRecipient", dependent: :destroy
+  has_many :capsule_invitations, dependent: :destroy
+  has_many :capsule_editors, dependent: :destroy
+  has_one :collaboration_document, class_name: "CapsuleCollaborationDocument", dependent: :destroy
   has_many_attached :images
   has_many_attached :audio
   has_many_attached :video

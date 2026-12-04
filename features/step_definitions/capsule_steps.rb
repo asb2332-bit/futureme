@@ -12,7 +12,7 @@ def retry_stale_browser_node
 end
 
 def creation_step(name)
-  find(".create-steps [data-show-step='#{name}']").click
+  find(".create-steps [data-show-step='#{name}']:not([disabled])").click
 end
 
 def selected_poster_block
@@ -25,6 +25,28 @@ end
 
 def drag_poster_element(element, x, y)
   page.driver.browser.action.move_to(element.native).click_and_hold.move_by(x, y).release.perform
+end
+
+Then('I cannot continue without a title') do
+  expect(page).to have_button('Next: Design →', disabled: true)
+  expect(page).to have_css('.create-steps [data-show-step="design"]:disabled')
+  expect(page).to have_css('.create-steps [data-show-step="deliver"]:disabled')
+  expect(page).to have_no_css('#title-required-help', visible: true)
+  find('.title-gated-next').hover
+  expect(page).to have_css('#title-required-help', text: 'Enter a title before continuing to Design.', visible: true)
+  find('#title-input').hover
+  expect(page).to have_no_css('#title-required-help', visible: true)
+end
+
+When('I fill in the title field with {string}') do |title|
+  fill_in 'title-input', with: title
+end
+
+Then('I can continue to design') do
+  expect(page).to have_button('Next: Design →', disabled: false)
+  click_button 'Next: Design →'
+  expect(page).to have_content('Stationery')
+  creation_step('write')
 end
 
 Then('I can manage delivery recipients') do

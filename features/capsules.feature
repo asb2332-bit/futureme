@@ -6,9 +6,19 @@ Feature: Time capsules
   Background:
     Given I am a registered user who is logged in
 
+  Scenario: Require a title before continuing
+    When I visit FutureMe
+    And I visit the new capsule page
+    Then I cannot continue without a title
+    When I fill in the title field with "A memory"
+    Then I can continue to design
+    When I fill in the title field with "   "
+    Then I cannot continue without a title
+
   Scenario: Manage delivery recipients
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "Shared capsule"
     Then I can manage delivery recipients
 
   Scenario: Save and reopen recipient addresses
@@ -58,6 +68,7 @@ Feature: Time capsules
   Scenario: Create a customized poster capsule
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "My custom poster"
     And I choose "Night" from "Theme"
     And I add a message block
     And I fill in "Message block 1" with "Private poster note"
@@ -72,6 +83,7 @@ Feature: Time capsules
   Scenario: Edit, transform, undo, and select poster blocks
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "A poster"
     And I add a message block
     And I fill in "Message block 1" with "A movable note"
     And I select the "Message block 1" poster block
@@ -89,6 +101,7 @@ Feature: Time capsules
   Scenario: Round-trip a poster design through create, edit, save, and reopen
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "Round-trip poster"
     And I choose "Night" from "Theme"
     And I add a message block
     And I fill in "Message block 1" with "First draft"
@@ -111,6 +124,7 @@ Feature: Time capsules
   Scenario: Make a text block the title
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "Initial title"
     And I add a message block
     And I fill in "Message block 1" with "A better title"
     And I click "Make selected message title"
@@ -132,6 +146,7 @@ Feature: Time capsules
   Scenario: Create a capsule with a linked image
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "My image capsule"
     And I fill in "Image URL" with "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee"
     And I press Enter in "Image URL"
     And I fill in "Title" with "My image capsule"
@@ -144,6 +159,7 @@ Feature: Time capsules
   Scenario: Create a capsule with an uploaded image
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "My uploaded image capsule"
     And I attach an image file
     And I fill in "Title" with "My uploaded image capsule"
     And I fill in "Message" with "A message for later"
@@ -155,6 +171,7 @@ Feature: Time capsules
   Scenario: Create a capsule with audio
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "My audio capsule"
     And I attach an audio file
     Then I can play the selected audio
     And I fill in "Title" with "My audio capsule"
@@ -166,6 +183,7 @@ Feature: Time capsules
   Scenario: Create a capsule with repeated audio and video files
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "My media capsule"
     And I attach an audio file
     And I attach an audio file
     And I attach a video file
@@ -181,6 +199,7 @@ Feature: Time capsules
   Scenario: Remove a linked image before sealing
     When I visit FutureMe
     And I visit the new capsule page
+    And I fill in the title field with "No image capsule"
     And I fill in "Image URL" with "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee"
     And I press Enter in "Image URL"
     And I delete the selected image
@@ -236,8 +255,7 @@ Feature: Time capsules
     And I edit the capsule
     And I remove the existing image from the poster
     And I clear the capsule title
-    And I attempt to save the capsule changes
-    Then I see "Title can't be blank"
+    Then I cannot continue without a title
     And the full capsule retains its original image
 
   Scenario: Undo removing a saved file restores the capacity limit
@@ -310,7 +328,4 @@ Feature: Time capsules
   Scenario: Reject an invalid capsule
     When I visit FutureMe
     And I visit the new capsule page
-    And I create the capsule
-    Then I see "Title can't be blank"
-    And I see "Message can't be blank"
-    And I see "Unlock at can't be blank"
+    Then I cannot continue without a title

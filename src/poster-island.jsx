@@ -15,7 +15,7 @@ function Handle({ direction, onStart }) {
   return <button type="button" contentEditable={false} className={`resize-handle resize-${direction}`} aria-label={`Resize ${direction}`} onPointerDown={(event) => onStart(event, "resize", direction)} />;
 }
 
-function PosterIsland({ design, titleText, messageText, selectedBlockId, imagePreviewUrls, audioPreviewUrls, videoPreviewUrls, onSelect, onBlockChange, onTextChange, onInteractionStart, onMediaMetadata }) {
+function PosterIsland({ design, titleText, messageText, messageEditable, selectedBlockId, imagePreviewUrls, audioPreviewUrls, videoPreviewUrls, onSelect, onBlockChange, onTextChange, onInteractionStart, onMediaMetadata }) {
   const canvasRef = useRef(null);
   const interactionRef = useRef(null);
   const callbacksRef = useRef({ onBlockChange });
@@ -84,11 +84,12 @@ function PosterIsland({ design, titleText, messageText, selectedBlockId, imagePr
   const textBlock = (id, text, block) => {
     const selected = selectedBlockId === id;
     const label = id === "title" ? "Title" : id === "message" ? "Message" : `Message block ${design.sealed_blocks.indexOf(block) + 1}`;
+    const editable = id !== "message" || messageEditable;
     return <div key={id} className={`poster-block sealed-block poster-${id}-block${selected ? " selected" : ""}`} style={blockStyle(block)} aria-label={label}
-      contentEditable={undefined} suppressContentEditableWarning
+      contentEditable={editable ? undefined : false} suppressContentEditableWarning
       onPointerDown={(event) => { if (!event.currentTarget.isContentEditable) start(event, id, block); }}
-      onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.contentEditable = "true"; event.currentTarget.focus(); }}
-      onInput={(event) => onTextChange(id, event.currentTarget.textContent)}
+      onDoubleClick={(event) => { if (!editable) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.contentEditable = "true"; event.currentTarget.focus(); }}
+      onInput={(event) => { if (editable) onTextChange(id, event.currentTarget.textContent); }}
       onBlur={(event) => { event.currentTarget.contentEditable = "false"; }}>
       {text}{selected && handles(id, block)}
     </div>;

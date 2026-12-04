@@ -36,10 +36,12 @@ class Api::CapsulesController < ApplicationController
 
     if @capsule.save
       deliver_recipient_notifications(@capsule) unless @capsule.draft?
-      begin
-        CapsuleMailer.sealed(@capsule).deliver_now!
-      rescue StandardError => error
-        Rails.logger.error("Capsule confirmation email failed for capsule #{@capsule.id}: #{error.class}")
+      unless @capsule.draft?
+        begin
+          CapsuleMailer.sealed(@capsule).deliver_now!
+        rescue StandardError => error
+          Rails.logger.error("Capsule confirmation email failed for capsule #{@capsule.id}: #{error.class}")
+        end
       end
       capsule_data = capsule_json(@capsule)
       capsule_url = api_capsule_url(@capsule)
@@ -57,7 +59,10 @@ class Api::CapsulesController < ApplicationController
     return head :not_found if editing && !accessible_capsules.exists?(@capsule.id)
     capsule_data = capsule_json(@capsule, include_message: editing || @capsule.unlocked?)
     capsule_data[:owner] = @capsule.user_id == current_user.id
-    capsule_data[:recipient_emails] = @capsule.recipients.pluck(:email) if editing && @capsule.user_id == current_user.id
+    if editing && @capsule.user_id == current_user.id
+      capsule_data[:recipient_emails] = @capsule.recipients.pluck(:email)
+      capsule_data[:collaborators] = @capsule.capsule_invitations.map { |invitation| { id: invitation.id, email: invitation.email, accepted: invitation.accepted_at.present? } }
+    end
     if editing
       capsule_data[:media_attachments] = %i[images audio video].to_h do |name|
         [name, @capsule.public_send(name).attachments.includes(:blob).order(:id).map { |attachment| { id: attachment.id, size: attachment.blob.byte_size, url: rails_blob_url(attachment.blob) } }]
@@ -70,6 +75,13 @@ class Api::CapsulesController < ApplicationController
 
   def update
     @capsule.with_lock do
+      if @capsule.user_id != current_user.id
+        raise ActiveRecord::RecordNotFound unless @capsule.draft? && @capsule.capsule_editors.exists?(user: current_user)
+        if params[:capsule]&.key?(:draft) && ActiveModel::Type::Boolean.new.cast(params.dig(:capsule, :draft)) != true
+          return render json: { error: "Only the owner can seal a capsule." }, status: :forbidden
+        end
+        return render json: { error: "Reload before editing again." }, status: :conflict if params.dig(:capsule, :lock_version).nil?
+      end
       version = params.dig(:capsule, :lock_version)
       if version.present? && version.to_s != @capsule.lock_version.to_s
         return render json: { error: "Another editor may have saved changes. Reload before editing again." }, status: :conflict
@@ -83,6 +95,7 @@ class Api::CapsulesController < ApplicationController
   private def update_capsule
     return render json: { error: "Unsupported file type. Attach images, audio, or video." }, status: :unprocessable_entity if params[:capsule]&.key?(:document_signed_ids)
     submitted_data = capsule_params
+    submitted_data[:message] = @capsule.message if @capsule.draft? && CapsuleCollaborationDocument.exists?(capsule_id: @capsule.id)
     if submitted_data[:draft] && !@capsule.draft?
       return render json: { error: "A sealed capsule cannot become a draft." }, status: :unprocessable_entity
     end
@@ -138,7 +151,7 @@ class Api::CapsulesController < ApplicationController
   end
 
   def accessible_capsules
-    current_user.capsules
+    Capsule.where(user_id: current_user.id).or(Capsule.where(draft: true, id: CapsuleEditor.where(user_id: current_user.id).select(:capsule_id)))
   end
 
   def capsule_params

@@ -20,6 +20,11 @@ const posterPreview = document.querySelector("#poster-preview");
 let selectedBlockId = "message";
 let titleText = "";
 let messageText = "";
+let messageCollaboration;
+let messageCollaborationRequired = false;
+let messageCollaborationReady = true;
+let messageCollaborationStatus = "inactive";
+let saving = false;
 let imageSignedIds = [];
 const imagePreviewUrls = {};
 let imageFiles = [];
@@ -78,8 +83,8 @@ function updateBlock(id, changes, mode) {
 
 function updateText(id, text) {
   // Keep React from replacing the active contentEditable node and its caret.
-  if (id === "title") { titleText = text; titleInput.value = text; }
-  else if (id === "message") { messageText = text; messageInput.value = text; }
+  if (id === "title") { titleText = text; titleInput.value = text; updateStepAvailability(); }
+  else if (id === "message") { messageText = text; messageInput.value = text; messageCollaboration?.setMessage(text); }
   else {
     const block = blockFor(id);
     if (block) block.text = text;
@@ -102,14 +107,98 @@ function updateMediaMetadata(id, { aspectRatio }) {
 }
 
 function renderPoster() {
+  updateStepAvailability();
   window.PosterIsland.render(posterPreview, {
-    design, titleText, messageText, selectedBlockId, imagePreviewUrls, audioPreviewUrls, videoPreviewUrls,
+    design, titleText, messageText, messageEditable: !messageCollaborationRequired || messageCollaborationReady, selectedBlockId, imagePreviewUrls, audioPreviewUrls, videoPreviewUrls,
     onSelect: selectBlock,
     onBlockChange: updateBlock,
     onTextChange: updateText,
     onInteractionStart: saveUndoState,
     onMediaMetadata: updateMediaMetadata
   });
+}
+
+function posterMessageBlock() {
+  return posterPreview.querySelector(".poster-message-block");
+}
+
+function textOffset(element, node, offset) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.setEnd(node, offset);
+  return range.toString().length;
+}
+
+function collaborationSelection() {
+  if (document.activeElement === messageInput) return { target: "textarea", start: messageInput.selectionStart, end: messageInput.selectionEnd };
+  const block = posterMessageBlock();
+  const selection = document.getSelection();
+  if (!block?.isContentEditable || !selection?.rangeCount || !block.contains(selection.anchorNode) || !block.contains(selection.focusNode)) return null;
+  return { target: "poster", start: textOffset(block, selection.anchorNode, selection.anchorOffset), end: textOffset(block, selection.focusNode, selection.focusOffset) };
+}
+
+function showCollaborativeMessage(text, selection) {
+  messageText = text;
+  if (messageInput.value !== text) messageInput.value = text;
+  const block = posterMessageBlock();
+  if (block && block.textContent !== text) {
+    if (block.firstChild?.nodeType === Node.TEXT_NODE) block.firstChild.data = text;
+    else block.prepend(document.createTextNode(text));
+  }
+  if (selection?.target === "textarea" && Number.isInteger(selection.start) && Number.isInteger(selection.end) && document.activeElement === messageInput) messageInput.setSelectionRange(selection.start, selection.end);
+  if (selection?.target === "poster" && block?.isContentEditable && document.activeElement === block) {
+    const range = document.createRange();
+    const position = Math.min(Number.isInteger(selection.start) ? selection.start : block.textContent.length, block.textContent.length);
+    range.setStart(block.firstChild || block, position);
+    range.collapse(true);
+    const current = document.getSelection();
+    current.removeAllRanges();
+    current.addRange(range);
+  }
+}
+
+function collaborationBlocksSealing() {
+  return messageCollaborationRequired && !["connected", "saved"].includes(messageCollaborationStatus);
+}
+
+function updateSealAvailability() {
+  sealButton.disabled = saving || collaborationBlocksSealing();
+}
+
+function setCollaborationStatus(status, detail) {
+  messageCollaborationStatus = status;
+  const statusElement = document.querySelector("#collaboration-status");
+  const labels = {
+    connecting: "Message collaboration is connecting. Editing is unavailable until it connects.",
+    unavailable: "Message collaboration is unavailable. Your message is protected until it connects.",
+    connected: "Message collaboration connected.",
+    pending: "Message changes are waiting to sync. Keep this page open before sealing.",
+    "offline-pending": "Message collaboration is disconnected. Local changes are kept in this page; sealing is unavailable.",
+    saved: "Message saved.",
+    reconnecting: "Message collaboration is reconnecting. Local changes are kept in this page.",
+    disconnected: "Message collaboration is disconnected."
+  };
+  const label = status === "error" ? `Message collaboration stopped: ${detail || "the server rejected the update"}. Copy your unsaved message before leaving this page.` : labels[status];
+  statusElement.textContent = label || "";
+  statusElement.hidden = !label;
+  const wasReady = messageCollaborationReady;
+  if (["connected", "pending", "saved"].includes(status)) messageCollaborationReady = true;
+  messageInput.disabled = messageCollaborationRequired && !messageCollaborationReady;
+  updateSealAvailability();
+  if (wasReady !== messageCollaborationReady) renderPoster();
+}
+
+async function startMessageCollaboration() {
+  const session = await window.futuremeSession;
+  if (!session.csrf_token || !window.CapsuleCollaboration) throw new Error("Message collaboration is unavailable.");
+  messageCollaboration = new window.CapsuleCollaboration.MessageCollaboration({
+    capsuleId: editingCapsuleId,
+    csrfToken: session.csrf_token,
+    onMessage: showCollaborativeMessage,
+    onSelection: collaborationSelection,
+    onStatus: setCollaborationStatus
+  });
+  messageCollaboration.start();
 }
 
 function addImageBlock() {
@@ -167,7 +256,7 @@ function undo() {
   if (!state) return;
   Object.assign(design, state.design);
   titleText = state.titleText;
-  messageText = state.messageText;
+  if (!messageCollaborationRequired) messageText = state.messageText;
   selectedBlockId = state.selectedBlockId;
   existingImages = state.existingImages; existingAudio = state.existingAudio; existingVideo = state.existingVideo;
   removedAttachmentIds = state.removedAttachmentIds;
@@ -321,7 +410,16 @@ async function uploadMedia(session, files, type) {
   return signedIds;
 }
 
+function updateStepAvailability() {
+  const missingTitle = !String(titleText || "").trim();
+  document.querySelectorAll('[data-show-step="design"], [data-show-step="deliver"]').forEach((button) => { button.disabled = missingTitle; });
+  const next = document.querySelector(".title-gated-next");
+  next.dataset.disabled = String(missingTitle);
+  next.tabIndex = missingTitle ? 0 : -1;
+}
+
 function showStep(step) {
+  if (step !== "write" && !String(titleText || "").trim()) return;
   document.querySelectorAll("[data-step]").forEach((panel) => { panel.hidden = panel.dataset.step !== step; });
   document.querySelectorAll(".create-steps [data-show-step]").forEach((tab) => {
     if (tab.dataset.showStep === step) tab.setAttribute("aria-current", "step");
@@ -335,20 +433,31 @@ function showValidationErrors(errors) {
   else if (errors.unlock_at) showStep("deliver");
 }
 
-function setSaving(saving) {
-  savingOverlay.hidden = !saving;
-  sealButton.disabled = saving;
+function setSaving(value) {
+  saving = value;
+  savingOverlay.hidden = !value;
+  updateSealAvailability();
+  document.querySelector("#save-draft").disabled = value;
 }
 
-async function createCapsule() {
+async function createCapsule(draft = false) {
   formErrors.textContent = "";
+  if (collaborationBlocksSealing()) {
+    formErrors.textContent = "Wait for message changes to sync before saving or sealing. Copy unsaved text if the connection cannot be restored.";
+    return;
+  }
+  if (!draft && collaboratorList.some((item) => !item.id)) {
+    formErrors.textContent = "Save the draft to send collaborator invitations before sealing.";
+    showStep("design");
+    return;
+  }
   const unlockAt = unlockAtInput.value;
   const messageBlocks = design.sealed_blocks.filter((block) => block.text).map((block) => String(block.text).trim()).filter(Boolean);
   const capsuleMessage = String(messageText || "").trim() || messageBlocks.join("\n");
   const missingFields = [];
   if (!String(titleText || "").trim()) missingFields.push("Title can't be blank");
-  if (!capsuleMessage) missingFields.push("Message can't be blank");
-  if (!unlockAt) missingFields.push("Unlock at can't be blank");
+  if (!draft && !capsuleMessage) missingFields.push("Message can't be blank");
+  if (!draft && !unlockAt) missingFields.push("Unlock at can't be blank");
   if (missingFields.length) {
     formErrors.textContent = missingFields.join(", ");
     showStep(!String(titleText || "").trim() || !capsuleMessage ? "write" : "deliver");
@@ -373,7 +482,7 @@ async function createCapsule() {
 
   const capsule = {
     title: titleText,
-    draft: false,
+    draft: draft,
     message: capsuleMessage,
     unlock_at: unlockAt ? new Date(unlockAt).toISOString() : "",
     image_signed_ids: imageSignedIds,
@@ -398,12 +507,85 @@ async function createCapsule() {
   }
 
   const createdCapsule = await response.json();
-  location.assign(`/capsule.html?id=${createdCapsule.id}`);
+  const pending = collaboratorList.filter((item) => !item.id).map((item) => item.email);
+  if (draft && pending.length) {
+    const key = `pending-collaborators-${createdCapsule.id}`;
+    sessionStorage.setItem(key, JSON.stringify(pending));
+    for (const email of [...pending]) {
+      try {
+        const result = await fetch(`/api/capsules/${createdCapsule.id}/collaborators`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: JSON.stringify({ email }) });
+        if (result.ok) pending.splice(pending.indexOf(email), 1);
+      } catch (_) { /* Keep unsent invitations for retry. */ }
+      sessionStorage.setItem(key, JSON.stringify(pending));
+    }
+    location.assign(`/create.html?id=${createdCapsule.id}&step=design`);
+    return;
+  }
+  location.assign(draft ? `/create.html?id=${createdCapsule.id}&step=design` : `/capsule.html?id=${createdCapsule.id}`);
 }
+
+let collaboratorList = [];
+function renderCollaborators(collaborators) {
+  collaboratorList = collaborators;
+  const list = document.querySelector("#collaborator-list");
+  list.replaceChildren();
+  collaborators.forEach((collaborator) => {
+    const row = document.createElement("li");
+    row.className = "recipient-chip";
+    const email = document.createElement("span");
+    email.textContent = `${collaborator.email} (${collaborator.id ? (collaborator.accepted ? "accepted" : "invited") : "not sent"})`;
+    row.append(email);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove collaborator ${collaborator.email}`);
+    remove.addEventListener("click", async () => {
+      if (!collaborator.id) {
+        renderCollaborators(collaboratorList.filter((item) => item !== collaborator));
+        if (editingCapsuleId) sessionStorage.setItem(`pending-collaborators-${editingCapsuleId}`, JSON.stringify(collaboratorList.filter((item) => !item.id).map((item) => item.email)));
+        return;
+      }
+      remove.disabled = true;
+      try {
+        const session = await window.futuremeSession;
+        const response = await fetch(`/api/capsules/${editingCapsuleId}/collaborators/${collaborator.id}`, { method: "DELETE", headers: { "X-CSRF-Token": session.csrf_token } });
+        if (!response.ok) throw new Error("Couldn't remove collaborator.");
+        renderCollaborators(collaboratorList.filter((item) => item.id !== collaborator.id));
+      } catch (error) { document.querySelector("#collaborator-error").textContent = error.message; remove.disabled = false; }
+    });
+    row.append(remove);
+    list.append(row);
+  });
+  document.querySelector("#collaborator-count").textContent = `${collaborators.length} ${collaborators.length === 1 ? "collaborator" : "collaborators"}`;
+}
+
+document.querySelector("#invite-collaborator").addEventListener("click", () => {
+  const input = document.querySelector("#collaborator-email");
+  const error = document.querySelector("#collaborator-error");
+  const email = input.value.trim().toLowerCase();
+  input.value = email;
+  if (!email || !input.checkValidity()) error.textContent = "Enter a valid email address.";
+  else if (collaboratorList.some((item) => item.email === email)) error.textContent = "That collaborator is already on the list.";
+  else {
+    renderCollaborators([...collaboratorList, { email }]);
+    input.value = "";
+    error.textContent = "Save the draft to send invitations.";
+  }
+  input.setAttribute("aria-invalid", String(Boolean(input.value && error.textContent)));
+  input.focus();
+});
+
+document.querySelector("#collaborator-email").addEventListener("input", (event) => {
+  document.querySelector("#collaborator-error").textContent = "";
+  event.target.removeAttribute("aria-invalid");
+});
+document.querySelector("#collaborator-email").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); document.querySelector("#invite-collaborator").click(); }
+});
 
 async function loadCapsuleForEditing() {
   if (!editingCapsuleId) return;
-  [imageInput, audioInput, videoInput, sealButton].forEach((input) => { input.disabled = true; });
+  [imageInput, audioInput, videoInput, sealButton, document.querySelector("#save-draft")].forEach((input) => { input.disabled = true; });
   const response = await fetch(`/api/capsules/${editingCapsuleId}?editing=true`, { cache: "no-store" });
   const capsule = await response.json();
   if (!response.ok) { location.replace(`/capsule.html?id=${editingCapsuleId}`); return; }
@@ -413,7 +595,7 @@ async function loadCapsuleForEditing() {
   window.capsuleRecipients.setEmails(capsule.recipient_emails || []);
   existingImages = attachments.images; existingAudio = attachments.audio; existingVideo = attachments.video;
   existingMediaSize = capsule.media_byte_size;
-  [imageInput, audioInput, videoInput, sealButton].forEach((input) => { input.disabled = false; });
+  [imageInput, audioInput, videoInput, sealButton, document.querySelector("#save-draft")].forEach((input) => { input.disabled = false; });
   titleText = capsule.title || "";
   messageText = capsule.message || "";
   titleInput.value = titleText;
@@ -422,6 +604,13 @@ async function loadCapsuleForEditing() {
   capsuleVersion = capsule.lock_version;
   canManageEditors = capsule.owner;
   document.querySelector("#delivery-recipients").hidden = !canManageEditors;
+  document.querySelector("#collaborator-management").hidden = !canManageEditors || !capsule.draft;
+  document.querySelector("#save-draft").hidden = !capsule.draft;
+  sealButton.hidden = !canManageEditors;
+  const pending = JSON.parse(sessionStorage.getItem(`pending-collaborators-${editingCapsuleId}`) || "[]").filter((email) => !(capsule.collaborators || []).some((item) => item.email === email));
+  sessionStorage.setItem(`pending-collaborators-${editingCapsuleId}`, JSON.stringify(pending));
+  renderCollaborators([...(capsule.collaborators || []), ...pending.map((email) => ({ email }))]);
+  if (pending.length && canManageEditors && capsule.draft) document.querySelector("#collaborator-error").textContent = "Some invitations could not be sent. Save the draft to retry, or remove them.";
   document.querySelector("#delete-edit-form").hidden = !canManageEditors || !deleteTokenReady;
   savedDocuments = capsule.documents || [];
   renderDocumentList();
@@ -432,7 +621,15 @@ async function loadCapsuleForEditing() {
   audioPreviewUrls = capsule.audio_url || [];
   videoPreviewUrls = capsule.video_url || [];
   sealButton.textContent = capsule.draft ? "Seal the capsule" : "Save changes";
+  messageCollaborationRequired = Boolean(capsule.draft);
+  messageCollaborationReady = !messageCollaborationRequired;
+  if (messageCollaborationRequired) setCollaborationStatus("connecting");
+  else { messageInput.disabled = false; updateSealAvailability(); }
+  if (["design", "collaborate"].includes(new URLSearchParams(location.search).get("step"))) {
+    showStep("design");
+  }
   renderPoster();
+  if (messageCollaborationRequired) startMessageCollaboration().catch(() => setCollaborationStatus("unavailable"));
 }
 
 presetInput.addEventListener("change", () => {
@@ -447,7 +644,7 @@ backgroundInput.addEventListener("input", () => { design.theme.background_color 
 accentInput.addEventListener("input", () => { design.theme.accent_color = accentInput.value; renderPoster(); });
 fontInput.addEventListener("change", () => { design.theme.font = fontInput.value; renderPoster(); });
 titleInput.addEventListener("input", () => { titleText = titleInput.value; renderPoster(); });
-messageInput.addEventListener("input", () => { messageText = messageInput.value; renderPoster(); });
+messageInput.addEventListener("input", () => { messageText = messageInput.value; messageCollaboration?.setMessage(messageText); renderPoster(); });
 let capsuleLimitErrorTimer;
 function showCapsuleLimitError() {
   const message = "This file can't be added: it would exceed this capsule's 2 MB limit.";
@@ -561,6 +758,9 @@ remoteImageUrlInput.addEventListener("keydown", (event) => {
 addMessageButton.addEventListener("click", addMessageBlock);
 makeTitleBlockButton.addEventListener("click", makeSelectedTextTitle);
 restoreTitleBlockButton.addEventListener("click", restoreTitleBlock);
+document.querySelector("#save-draft").addEventListener("click", () => {
+  createCapsule(true).catch((error) => { setSaving(false); formErrors.textContent = error.message || "Couldn't save draft."; });
+});
 sealButton.addEventListener("click", () => {
   createCapsule().catch((error) => {
     console.error(error);
@@ -570,6 +770,11 @@ sealButton.addEventListener("click", () => {
 });
 
 if (editingCapsuleId) {
+  messageCollaborationRequired = true;
+  messageCollaborationReady = false;
+  messageInput.disabled = true;
+  updateSealAvailability();
+  document.querySelector("#collaborator-management").hidden = true;
   document.querySelector("#cancel-edit").href = `/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`;
   const deleteForm = document.querySelector("#delete-edit-form");
   deleteForm.action = `/capsules/${encodeURIComponent(editingCapsuleId)}/delete`;
@@ -586,6 +791,10 @@ if (editingCapsuleId) {
     })
     .catch(() => { formErrors.textContent = "Couldn't enable deletion. Please refresh and try again."; });
 }
+
+window.addEventListener("beforeunload", (event) => {
+  if (messageCollaboration?.pending.size) { event.preventDefault(); event.returnValue = ""; }
+});
 
 document.querySelectorAll("[data-show-step]").forEach((button) => {
   button.addEventListener("click", () => showStep(button.dataset.showStep));
