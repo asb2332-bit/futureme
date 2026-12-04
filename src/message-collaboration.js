@@ -1,6 +1,8 @@
 import * as Y from "yjs";
 
 const REMOTE = Symbol("remote collaboration update");
+const LOCAL = Symbol("local collaboration update");
+const NO_UNDO = Symbol("local collaboration update without undo");
 
 function base64(bytes) {
   let value = "";
@@ -18,11 +20,30 @@ export function collaborationUrl(location = globalThis.location) {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/collaboration`;
 }
 
+function replaceText(text, value) {
+  const next = String(value);
+  const current = text.toString();
+  if (current === next) return;
+  let start = 0;
+  while (start < current.length && start < next.length && current[start] === next[start]) start += 1;
+  let currentEnd = current.length;
+  let nextEnd = next.length;
+  while (currentEnd > start && nextEnd > start && current[currentEnd - 1] === next[nextEnd - 1]) {
+    currentEnd -= 1;
+    nextEnd -= 1;
+  }
+  if (currentEnd > start) text.delete(start, currentEnd - start);
+  if (nextEnd > start) text.insert(start, next.slice(start, nextEnd));
+}
+
+export { Y };
+
 export class MessageCollaboration {
-  constructor({ capsuleId, csrfToken, onMessage, onSelection, onStatus, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, location = globalThis.location, retryDelay = 1000 }) {
+  constructor({ capsuleId, csrfToken, onMessage, onChange, onSelection, onStatus, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, location = globalThis.location, retryDelay = 1000 }) {
     this.capsuleId = capsuleId;
     this.csrfToken = csrfToken;
     this.onMessage = onMessage;
+    this.onChange = onChange;
     this.onSelection = onSelection;
     this.onStatus = onStatus;
     this.fetch = fetchImpl.bind(globalThis);
@@ -31,6 +52,8 @@ export class MessageCollaboration {
     this.retryDelay = retryDelay;
     this.document = new Y.Doc();
     this.message = this.document.getText("message");
+    this.poster = this.document.getMap("poster");
+    this.undoManager = new Y.UndoManager([this.message, this.poster], { trackedOrigins: new Set([LOCAL]) });
     this.pending = new Map();
     this.sent = new Map();
     this.synced = false;
@@ -67,22 +90,58 @@ export class MessageCollaboration {
     this.socket = null;
   }
 
-  setMessage(value) {
+  transact(change, trackUndo = true) {
+    if (!this.synced) return false;
+    this.document.transact(change, trackUndo ? LOCAL : NO_UNDO);
+    return true;
+  }
+
+  stopCapturing() { this.undoManager.stopCapturing(); }
+  undo() { this.undoManager.undo(); }
+
+  textFor(id) {
+    if (id === "message") return this.message;
+    if (id === "title") return this.poster.get("title");
+    return this.poster.get("blocks")?.get(id)?.get("text");
+  }
+
+  setText(id, value) {
+    const text = this.textFor(id);
+    if (!text || !this.synced) return;
+    this.transact(() => replaceText(text, value));
+  }
+
+  setMessage(value) { this.setText("message", value); }
+
+  beginTextComposition(id, start, end) {
+    const text = this.textFor(id);
+    if (!text || !Number.isInteger(start) || !Number.isInteger(end)) return null;
+    const value = text.toString();
+    const from = Math.max(0, Math.min(start, value.length));
+    const to = Math.max(from, Math.min(end, value.length));
+    return {
+      id, value, from, to,
+      start: Y.createRelativePositionFromTypeIndex(text, from),
+      end: Y.createRelativePositionFromTypeIndex(text, to)
+    };
+  }
+
+  finishTextComposition(composition, value) {
+    const text = composition && this.textFor(composition.id);
     const next = String(value);
-    const current = this.message.toString();
-    if (!this.synced || current === next) return;
-    let start = 0;
-    while (start < current.length && start < next.length && current[start] === next[start]) start += 1;
-    let currentEnd = current.length;
-    let nextEnd = next.length;
-    while (currentEnd > start && nextEnd > start && current[currentEnd - 1] === next[nextEnd - 1]) {
-      currentEnd -= 1;
-      nextEnd -= 1;
-    }
-    this.document.transact(() => {
-      if (currentEnd > start) this.message.delete(start, currentEnd - start);
-      if (nextEnd > start) this.message.insert(start, next.slice(start, nextEnd));
+    if (!text || !this.synced) return false;
+    const before = composition.value.slice(0, composition.from);
+    const after = composition.value.slice(composition.to);
+    if (!next.startsWith(before) || !next.endsWith(after)) return this.setText(composition.id, next);
+    const inserted = next.slice(before.length, next.length - after.length);
+    const start = Y.createAbsolutePositionFromRelativePosition(composition.start, this.document)?.index;
+    const end = Y.createAbsolutePositionFromRelativePosition(composition.end, this.document)?.index;
+    if (!Number.isInteger(start) || !Number.isInteger(end)) return this.setText(composition.id, next);
+    this.transact(() => {
+      if (end > start) text.delete(start, end - start);
+      if (inserted) text.insert(start, inserted);
     });
+    return true;
   }
 
   connect() {
@@ -90,8 +149,7 @@ export class MessageCollaboration {
     const connection = ++this.connection;
     this.status(this.synced ? "reconnecting" : "connecting");
     this.fetch(`/api/capsules/${encodeURIComponent(this.capsuleId)}/collaboration_session`, {
-      method: "POST",
-      headers: { "X-CSRF-Token": this.csrfToken }
+      method: "POST", headers: { "X-CSRF-Token": this.csrfToken }
     }).then(async (response) => {
       if (!response.ok) throw new Error("Unable to start collaboration.");
       const { token } = await response.json();
@@ -100,15 +158,12 @@ export class MessageCollaboration {
       const socket = new this.WebSocket(this.url);
       this.socket = socket;
       socket.onopen = () => {
-        if (socket !== this.socket) return;
-        socket.send(JSON.stringify({ type: "auth", token }));
+        if (socket === this.socket) socket.send(JSON.stringify({ type: "auth", token, protocol: 2 }));
       };
       socket.onmessage = (event) => this.receive(socket, event.data);
       socket.onerror = () => socket.close();
       socket.onclose = () => this.disconnected(socket);
-    }).catch(() => {
-      if (connection === this.connection) this.disconnected();
-    });
+    }).catch(() => { if (connection === this.connection) this.disconnected(); });
   }
 
   disconnected(socket) {
@@ -116,10 +171,7 @@ export class MessageCollaboration {
     this.socket = null;
     if (this.stopped) return;
     this.status(this.synced ? (this.pending.size ? "offline-pending" : "disconnected") : "unavailable");
-    if (!this.retryTimer) this.retryTimer = setTimeout(() => {
-      this.retryTimer = null;
-      this.connect();
-    }, this.retryDelay);
+    if (!this.retryTimer) this.retryTimer = setTimeout(() => { this.retryTimer = null; this.connect(); }, this.retryDelay);
   }
 
   receive(socket, data) {
@@ -134,15 +186,12 @@ export class MessageCollaboration {
       return;
     }
     if ((message.type === "sync" || message.type === "update") && typeof message.update !== "string" && typeof message.state !== "string") return socket.close();
-
     if (message.type === "sync") {
       if (!this.applyRemote(message.state, true)) return;
       this.synced = true;
       this.flush();
       this.updateStatus();
-    } else if (message.type === "update") {
-      this.applyRemote(message.update);
-    }
+    } else if (message.type === "update") this.applyRemote(message.update);
   }
 
   fail(message) {
@@ -158,26 +207,23 @@ export class MessageCollaboration {
   }
 
   applyRemote(encodedUpdate, force = false) {
-    const selection = this.onSelection?.();
-    const relative = selection && {
-      ...selection,
-      start: Y.createRelativePositionFromTypeIndex(this.message, selection.start),
-      end: Y.createRelativePositionFromTypeIndex(this.message, selection.end)
+    const selected = this.onSelection?.();
+    const type = selected && this.textFor(selected.id || "message");
+    const relative = type && {
+      ...selected,
+      type: selected.id || "message",
+      start: Y.createRelativePositionFromTypeIndex(type, selected.start),
+      end: Y.createRelativePositionFromTypeIndex(type, selected.end)
     };
     const previous = this.message.toString();
-    try {
-      Y.applyUpdate(this.document, fromBase64(encodedUpdate), REMOTE);
-    } catch {
-      this.socket?.close();
-      return false;
-    }
-    if (!force && previous === this.message.toString()) return true;
+    try { Y.applyUpdate(this.document, fromBase64(encodedUpdate), REMOTE); } catch { this.socket?.close(); return false; }
     const position = relative && {
-      ...relative,
+      id: relative.id,
       start: Y.createAbsolutePositionFromRelativePosition(relative.start, this.document)?.index,
       end: Y.createAbsolutePositionFromRelativePosition(relative.end, this.document)?.index
     };
-    this.onMessage?.(this.message.toString(), position);
+    if (force || previous !== this.message.toString()) this.onMessage?.(this.message.toString(), position);
+    this.onChange?.(position);
     return true;
   }
 
@@ -185,12 +231,7 @@ export class MessageCollaboration {
     if (!this.synced || !this.socket || this.socket.readyState !== this.WebSocket.OPEN) return;
     this.pending.forEach((update, id) => {
       if (this.sent.get(id) === this.connection) return;
-      try {
-        this.socket.send(JSON.stringify({ type: "update", id, update }));
-        this.sent.set(id, this.connection);
-      } catch {
-        this.socket.close();
-      }
+      try { this.socket.send(JSON.stringify({ type: "update", id, update })); this.sent.set(id, this.connection); } catch { this.socket.close(); }
     });
   }
 
@@ -201,7 +242,5 @@ export class MessageCollaboration {
     this.status(this.pending.size ? (connected ? "pending" : "offline-pending") : connected ? (this.acknowledged ? "saved" : "connected") : "disconnected");
   }
 
-  status(value, message) {
-    this.onStatus?.(value, message);
-  }
+  status(value, message) { this.onStatus?.(value, message); }
 }

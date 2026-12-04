@@ -1,4 +1,6 @@
 class Api::CapsulesController < ApplicationController
+  IDEMPOTENCY_KEY = /\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i
+
   before_action :require_login
 
   before_action :set_capsule, only: %i[show update destroy]
@@ -14,6 +16,26 @@ class Api::CapsulesController < ApplicationController
   end
 
   def create
+    request_key = idempotency_key
+    return if performed?
+    return create_capsule unless request_key
+
+    current_user.with_lock do
+      existing = current_user.capsules.find_by(creation_request_id: request_key)
+      if existing
+        render json: capsule_json(existing), status: :ok, location: api_capsule_url(existing)
+      else
+        create_capsule(request_key: request_key)
+      end
+    end
+  rescue ActiveRecord::RecordNotUnique
+    existing = current_user.capsules.find_by(creation_request_id: request_key)
+    raise unless existing
+
+    render json: capsule_json(existing), status: :ok, location: api_capsule_url(existing)
+  end
+
+  private def create_capsule(request_key: nil)
     if current_user.capsules.count >= 5
       return render json: { errors: { base: ["You can only create up to 5 capsules."] } }, status: :unprocessable_entity
     end
@@ -28,6 +50,7 @@ class Api::CapsulesController < ApplicationController
     video_signed_ids = signed_ids(submitted_data, :video)
     remote_image_urls = submitted_data.delete(:remote_image_urls)
     submitted_data[:design] = (submitted_data[:design]&.to_h || {}).merge("remote_image_urls" => remote_image_urls) if remote_image_urls.present?
+    submitted_data[:creation_request_id] = request_key if request_key
     @capsule = current_user.capsules.new(submitted_data)
     @capsule.images.attach(image_signed_ids) if image_signed_ids.present?
     @capsule.audio.attach(audio_signed_ids) if audio_signed_ids.any?
@@ -64,10 +87,7 @@ class Api::CapsulesController < ApplicationController
       capsule_data[:collaborators] = @capsule.capsule_invitations.map { |invitation| { id: invitation.id, email: invitation.email, accepted: invitation.accepted_at.present? } }
     end
     if editing
-      capsule_data[:media_attachments] = %i[images audio video].to_h do |name|
-        [name, @capsule.public_send(name).attachments.includes(:blob).order(:id).map { |attachment| { id: attachment.id, size: attachment.blob.byte_size, url: rails_blob_url(attachment.blob) } }]
-      end
-      capsule_data[:media_byte_size] = capsule_data[:media_attachments].values.flatten.sum { |attachment| attachment[:size] }
+      capsule_data[:media_byte_size] = capsule_data.fetch(:media_attachments, []).sum { |attachment| attachment[:size] }
     end
 
     render json: capsule_data
@@ -86,6 +106,9 @@ class Api::CapsulesController < ApplicationController
       if version.present? && version.to_s != @capsule.lock_version.to_s
         return render json: { error: "Another editor may have saved changes. Reload before editing again." }, status: :conflict
       end
+      if @capsule.user_id != current_user.id && delivery_settings_submitted?
+        return render json: { error: "Only the owner can change delivery settings." }, status: :forbidden
+      end
       update_capsule
       raise ActiveRecord::Rollback unless response.successful?
     end
@@ -93,9 +116,11 @@ class Api::CapsulesController < ApplicationController
   end
 
   private def update_capsule
+    if collaboration_draft? && collaboration_content_submitted?
+      return render json: { error: "This shared draft is edited through collaboration; reload instead of submitting the poster." }, status: :conflict
+    end
     return render json: { error: "Unsupported file type. Attach images, audio, or video." }, status: :unprocessable_entity if params[:capsule]&.key?(:document_signed_ids)
     submitted_data = capsule_params
-    submitted_data[:message] = @capsule.message if @capsule.draft? && CapsuleCollaborationDocument.exists?(capsule_id: @capsule.id)
     if submitted_data[:draft] && !@capsule.draft?
       return render json: { error: "A sealed capsule cannot become a draft." }, status: :unprocessable_entity
     end
@@ -161,6 +186,18 @@ class Api::CapsulesController < ApplicationController
       image_signed_ids: [], audio_signed_ids: [], video_signed_ids: [], removed_attachment_ids: [], remote_image_urls: [], recipient_emails: [], design: {})
   end
 
+  def idempotency_key
+    key = request.headers["Idempotency-Key"]
+    return nil if key.nil?
+
+    key = key.strip
+    unless IDEMPOTENCY_KEY.match?(key) && ActiveModel::Type::Boolean.new.cast(params.dig(:capsule, :draft))
+      render json: { errors: { base: ["Idempotency-Key must be a UUID for draft creation."] } }, status: :unprocessable_entity
+      return nil
+    end
+    key.downcase
+  end
+
   def recipient_emails(data)
     return nil unless data.key?(:recipient_emails)
     if @capsule && @capsule.user_id != current_user.id
@@ -198,12 +235,13 @@ class Api::CapsulesController < ApplicationController
     if include_message
       message = capsule.message
       design["sealed_blocks"] = capsule.design.fetch("sealed_blocks", [])
+      %w[schema blocks deleted].each { |key| design[key] = capsule.design[key] if capsule.design.key?(key) }
       image_urls = Array(capsule.design["remote_image_urls"]) + capsule.images.attachments.includes(:blob).order(:id).map { |attachment| rails_blob_url(attachment.blob) }
       audio_url = capsule.audio.attachments.includes(:blob).order(:id).map { |attachment| rails_blob_url(attachment.blob) }
       video_url = capsule.video.attachments.includes(:blob).order(:id).map { |attachment| rails_blob_url(attachment.blob) }
     end
 
-    {
+    data = {
       id: capsule.id,
       draft: capsule.draft?,
       owner: capsule.user_id == current_user.id,
@@ -220,6 +258,32 @@ class Api::CapsulesController < ApplicationController
       video_url: video_url,
       design: design
     }
+    data[:media_attachments] = media_manifest(capsule) if include_message
+    data
+  end
+
+  def collaboration_draft?
+    @capsule.draft? && @capsule.collaboration_document.present?
+  end
+
+  def collaboration_content_submitted?
+    submitted = params[:capsule]
+    return false unless submitted.respond_to?(:keys)
+
+    (submitted.keys.map(&:to_s) & %w[title message design image_signed_id image_signed_ids audio_signed_id audio_signed_ids video_signed_id video_signed_ids document_signed_ids removed_attachment_ids remote_image_urls images audio video documents]).any?
+  end
+
+  def delivery_settings_submitted?
+    submitted = params[:capsule]
+    submitted.respond_to?(:keys) && (submitted.keys.map(&:to_s) & %w[unlock_at recipient_emails]).any?
+  end
+
+  def media_manifest(capsule)
+    { "image" => :images, "audio" => :audio, "video" => :video }.flat_map do |kind, name|
+      capsule.public_send(name).attachments.includes(:blob).map do |attachment|
+        { id: attachment.id, kind: kind, size: attachment.blob.byte_size, url: rails_blob_url(attachment.blob) }
+      end
+    end.sort_by { |attachment| attachment[:id] }
   end
 
   def public_design(design)

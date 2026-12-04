@@ -3,11 +3,15 @@ import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { WebSocketServer, WebSocket } from "ws";
 import * as Y from "yjs";
+import { randomUUID } from "node:crypto";
+import { createPosterState, validatePoster, projectPoster } from "./poster.mjs";
 
 const { Pool } = pg;
 const ADVISORY_LOCK = "futureme:collaboration-gateway:v1";
 const MAX_HARD_PAYLOAD = 1024 * 1024;
 const MAX_HARD_STATE = 4 * 1024 * 1024;
+const HEARTBEAT_INTERVAL_MS = 30_000;
+const HEARTBEAT_TIMEOUT_MS = 10_000;
 
 export class UnauthorizedError extends Error {}
 export class ClientError extends Error {}
@@ -111,6 +115,45 @@ function closeWithError(socket, message, code = 1008) {
   socket.close(code, message);
 }
 
+export function heartbeat(socket, { intervalMs = HEARTBEAT_INTERVAL_MS, timeoutMs = HEARTBEAT_TIMEOUT_MS } = {}, expired = () => {}) {
+  let awaitingPong = false;
+  let timeout;
+  const stop = () => {
+    clearInterval(interval);
+    clearTimeout(timeout);
+    socket.removeListener("pong", pong);
+    socket.removeListener("close", stop);
+    socket.removeListener("error", stop);
+  };
+  const expire = () => {
+    if (!awaitingPong) return;
+    stop();
+    expired();
+    try { socket.terminate(); } catch {}
+  };
+  const pong = () => {
+    awaitingPong = false;
+    clearTimeout(timeout);
+  };
+  const ping = () => {
+    if (socket.readyState !== WebSocket.OPEN) return stop();
+    if (awaitingPong) return expire();
+    awaitingPong = true;
+    timeout = setTimeout(expire, timeoutMs);
+    try {
+      socket.ping(undefined, false, (error) => { if (error) expire(); });
+    } catch {
+      expire();
+    }
+  };
+  const interval = setInterval(ping, intervalMs);
+  socket.on("pong", pong);
+  socket.once("close", stop);
+  socket.once("error", stop);
+  ping();
+  return stop;
+}
+
 function validId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 128;
 }
@@ -195,7 +238,7 @@ export class CollaborationStore {
       await client.query("BEGIN");
       // This lock must remain first: Rails sealing and collaborator removal use it too.
       const capsuleResult = await client.query(
-        "SELECT id, user_id, draft, message FROM capsules WHERE id = $1 FOR UPDATE",
+        "SELECT id, user_id, draft, title, message, design FROM capsules WHERE id = $1 FOR UPDATE",
         [capsuleId]
       );
       const capsule = capsuleResult.rows[0];
@@ -228,11 +271,18 @@ export class CollaborationStore {
       const state = new Uint8Array(row.state);
       if (state.byteLength === 0 || state.byteLength > this.options.maxStateBytes) throw new ClientError("Stored document is invalid");
       // Validate persisted data before returning it to any client.
-      validatePersistedState(state, this.options);
+      const document = new Y.Doc();
+      try { Y.applyUpdate(document, state); validatePoster(document, this.options); }
+      catch { throw new ClientError("Stored poster is invalid or requires a fresh draft"); }
+      finally { document.destroy(); }
       return { state, revision: Number(row.revision) };
     }
 
-    const state = initialState(capsule.message, this.options);
+    let state;
+    const document = createPosterState(capsule);
+    try { state = validatePoster(document, this.options).state; }
+    catch { throw new ClientError("Cannot initialize poster"); }
+    finally { document.destroy(); }
     await client.query(
       "INSERT INTO capsule_collaboration_documents (capsule_id, state, revision, created_at, updated_at) VALUES ($1, $2, 0, NOW(), NOW())",
       [capsule.id, Buffer.from(state)]
@@ -240,21 +290,57 @@ export class CollaborationStore {
     return { state, revision: 0 };
   }
 
-  async sync(capsuleId, userId) {
-    return this.transaction(capsuleId, userId, async (client, capsule) => this.loadDocument(client, capsule));
+  async sync(capsuleId, userId, callback = (sync) => sync) {
+    return this.transaction(capsuleId, userId, async (client, capsule) => callback(await this.loadDocument(client, capsule), capsule, client));
   }
 
-  async update(capsuleId, userId, update) {
+  async connectedEditors(client, capsuleId, userIds) {
+    if (userIds.length === 0) return new Set();
+    const editors = await client.query(
+      "SELECT user_id FROM capsule_editors WHERE capsule_id = $1 AND user_id = ANY($2::bigint[])",
+      [capsuleId, userIds]
+    );
+    return new Set(editors.rows.map((editor) => String(editor.user_id)));
+  }
+
+  async update(capsuleId, userId, update, leaseId) {
     return this.transaction(capsuleId, userId, async (client, capsule) => {
+      const lease = await client.query("SELECT 1 FROM capsule_editor_leases WHERE capsule_id = $1 AND user_id = $2 AND connection_id = $3 AND expires_at > NOW()", [capsuleId, userId, leaseId]);
+      if (!lease.rowCount) throw new UnauthorizedError();
       const current = await this.loadDocument(client, capsule);
-      const next = applyMessageUpdate(current.state, update, this.options);
+      const document = new Y.Doc();
+      let next;
+      try {
+        Y.applyUpdate(document, current.state);
+        const before = validatePoster(document, this.options);
+        const poster = document.getMap("poster");
+        const types = [poster.get("title"), poster.get("theme"), poster.get("blocks"), poster.get("deleted")];
+        const priorBlocks = new Map(types[2]);
+        Y.applyUpdate(document, update);
+        if (types.some((type, index) => type !== poster.get(["title", "theme", "blocks", "deleted"][index]))) throw new Error("Shared type replaced");
+        for (const [id, type] of priorBlocks) if (types[2].get(id) !== type) throw new Error("Block replaced");
+        next = validatePoster(document, this.options);
+        for (const id of before.deleted) if (!next.deleted.has(id)) throw new Error("Deletion reversed");
+        const referenced = [...new Set(next.blocks.map((block) => block.attachment_id).filter(Boolean))];
+        if (referenced.length) {
+          const allowed = await client.query("SELECT id, name FROM active_storage_attachments WHERE record_type = 'Capsule' AND record_id = $1 AND name = ANY($2::text[]) AND id = ANY($3::bigint[])", [capsule.id, ["images", "audio", "video"], referenced]);
+          const names = new Map(allowed.rows.map((row) => [Number(row.id), row.name]));
+          for (const block of next.blocks.filter((item) => item.attachment_id)) {
+            const name = names.get(block.attachment_id);
+            if (name && name !== ({ image: "images", audio: "audio", video: "video" })[block.kind]) throw new Error("Invalid attachment");
+            if (!name && !before.blocks.some((old) => old.id === block.id && old.kind === block.kind && old.attachment_id === block.attachment_id)) throw new Error("Invalid attachment");
+          }
+        }
+        next.changed = stateChanged(current.state, next.state);
+      } catch { throw new ClientError("Invalid poster update"); }
+      finally { document.destroy(); }
       if (!next.changed) return { ...current, changed: false };
       const persisted = await client.query(
         "UPDATE capsule_collaboration_documents SET state = $1, revision = revision + 1, updated_at = NOW() WHERE capsule_id = $2 RETURNING revision",
         [Buffer.from(next.state), capsule.id]
       );
       // Do not touch lock_version: Yjs changes are serialized by this capsule lock.
-      await client.query("UPDATE capsules SET message = $1, updated_at = NOW() WHERE id = $2", [next.message, capsule.id]);
+      await client.query("UPDATE capsules SET title = $1, message = $2, design = $3, updated_at = NOW() WHERE id = $4", [next.title, next.message, JSON.stringify(projectPoster(next)), capsule.id]);
       return { state: next.state, revision: Number(persisted.rows[0].revision), changed: true };
     });
   }
@@ -273,6 +359,30 @@ export class ConnectionRegistry {
     const clients = this.byCapsule.get(connection.capsuleId) || new Set();
     clients.add(connection);
     this.byCapsule.set(connection.capsuleId, clients);
+  }
+
+  userIds(capsuleId) {
+    return [...new Set([...(this.byCapsule.get(capsuleId) || [])].map((connection) => connection.userId))];
+  }
+
+  removeRevoked(capsuleId, ownerId, editorIds) {
+    for (const connection of [...(this.byCapsule.get(capsuleId) || [])]) {
+      if (String(connection.userId) === String(ownerId) || editorIds.has(String(connection.userId))) continue;
+      this.remove(connection);
+      closeWithError(connection.socket, "Collaboration access was revoked");
+    }
+  }
+
+  admit(connection, ownerId) {
+    const collaborators = new Set(
+      [...(this.byCapsule.get(connection.capsuleId) || [])]
+        .filter((client) => String(client.userId) !== String(ownerId))
+        .map((client) => String(client.userId))
+    );
+    if (String(connection.userId) !== String(ownerId) && !collaborators.has(String(connection.userId)) && collaborators.size >= 3) {
+      throw new ClientError("This capsule already has three collaborators");
+    }
+    this.add(connection);
   }
 
   remove(connection) {
@@ -355,6 +465,7 @@ export async function startGateway(config = configFromEnvironment()) {
     throw error;
   }
 
+  await singletonClient.query("DELETE FROM capsule_editor_leases");
   const store = new CollaborationStore(pool, config);
   const registry = new ConnectionRegistry();
   const queue = new KeyedQueue();
@@ -376,58 +487,87 @@ export async function startGateway(config = configFromEnvironment()) {
     let connection;
     let authenticated = false;
     let authenticating = false;
+    let socketFailed = false;
     const maxFrameBytes = Math.max(16 * 1024, Math.ceil(config.maxUpdateBytes / 3) * 4 + 1024);
     let windowStarted = Date.now();
     let updateCount = 0;
-    const authTimer = setTimeout(() => closeWithError(socket, "Authentication timed out"), config.authTimeoutMs);
+    const authTimer = setTimeout(() => closeConnection("Authentication timed out"), config.authTimeoutMs);
+    let stopHeartbeat = () => {};
+    let leaseTimer;
+
+    function removeConnection() {
+      clearInterval(leaseTimer);
+      if (connection) {
+        registry.remove(connection);
+        pool.query("DELETE FROM capsule_editor_leases WHERE connection_id = $1", [connection.leaseId]).catch(() => {});
+      }
+      connection = undefined;
+      authenticated = false;
+    }
+
+    function closeConnection(message, code = 1008) {
+      socketFailed = true;
+      stopHeartbeat();
+      removeConnection();
+      closeWithError(socket, message, code);
+    }
 
     socket.on("message", async (raw, isBinary) => {
-      if (isBinary || raw.length > maxFrameBytes) return closeWithError(socket, "Invalid message");
+      if (socketFailed) return;
+      if (isBinary || raw.length > maxFrameBytes) return closeConnection("Invalid message");
       let message;
-      try { message = JSON.parse(raw.toString("utf8")); } catch { return closeWithError(socket, "Invalid message"); }
+      try { message = JSON.parse(raw.toString("utf8")); } catch { return closeConnection("Invalid message"); }
 
       if (!authenticated) {
         if (authenticating || !message || message.type !== "auth" || typeof message.token !== "string" || message.token.length === 0 || message.token.length > 8192) {
-          return closeWithError(socket, "Authentication required");
+          return closeConnection("Authentication required");
         }
+        if (message.protocol !== 2) return closeConnection("Reload required for poster collaboration");
         authenticating = true;
         try {
           const identity = await verifyToken(message.token, config);
           await queue.run(identity.capsuleId, async () => {
-            const sync = await store.sync(identity.capsuleId, identity.userId);
-            let delivered = false;
-            // Recheck under the capsule lock immediately before exposing the snapshot.
-            await store.authorizeAndSend(identity.capsuleId, identity.userId, () => {
-              // Mark and register before send: a client may reply as soon as it receives sync.
-              connection = { socket, ...identity };
-              registry.add(connection);
-              authenticated = true;
-              delivered = safeJsonSend(socket, { type: "sync", state: Buffer.from(sync.state).toString("base64"), revision: sync.revision });
-              if (!delivered) {
-                registry.remove(connection);
-                connection = undefined;
-                authenticated = false;
-              }
-              return delivered;
+            const sync = await store.sync(identity.capsuleId, identity.userId, async (sync, capsule, client) => {
+              const editors = await store.connectedEditors(client, capsule.id, registry.userIds(identity.capsuleId));
+              registry.removeRevoked(identity.capsuleId, capsule.user_id, editors);
+              await client.query("DELETE FROM capsule_editor_leases l WHERE l.capsule_id = $1 AND (l.expires_at <= NOW() OR (l.user_id <> $2 AND NOT EXISTS (SELECT 1 FROM capsule_editors e WHERE e.capsule_id = l.capsule_id AND e.user_id = l.user_id)))", [capsule.id, capsule.user_id]);
+              const active = await client.query("SELECT DISTINCT user_id FROM capsule_editor_leases WHERE capsule_id = $1 AND user_id <> $2 AND expires_at > NOW()", [capsule.id, capsule.user_id]);
+              if (String(identity.userId) !== String(capsule.user_id) && !active.rows.some((row) => String(row.user_id) === String(identity.userId)) && active.rowCount >= 3) throw new ClientError("This capsule already has three collaborators");
+              if (socketFailed || socket.readyState !== WebSocket.OPEN) throw new ClientError("Connection closed");
+              connection = { socket, ...identity, leaseId: randomUUID() };
+              registry.admit(connection, capsule.user_id);
+              await client.query("INSERT INTO capsule_editor_leases (capsule_id, user_id, connection_id, expires_at, created_at, updated_at) VALUES ($1, $2, $3, NOW() + INTERVAL '75 seconds', NOW(), NOW())", [capsule.id, identity.userId, connection.leaseId]);
+              if (socketFailed || !connection || socket.readyState !== WebSocket.OPEN) throw new ClientError("Connection closed");
+              return sync;
             });
-            if (!delivered) throw new ClientError("Connection closed");
+            authenticated = true;
+            if (!safeJsonSend(socket, { type: "sync", protocol: 2, state: Buffer.from(sync.state).toString("base64"), revision: sync.revision })) throw new ClientError("Connection closed");
+            leaseTimer = setInterval(() => {
+              const current = connection;
+              if (!current) return;
+              store.transaction(current.capsuleId, current.userId, async (client) => {
+                const renewed = await client.query("UPDATE capsule_editor_leases SET expires_at = NOW() + INTERVAL '75 seconds', updated_at = NOW() WHERE connection_id = $1 AND expires_at > NOW()", [current.leaseId]);
+                if (!renewed.rowCount) throw new UnauthorizedError();
+              }).catch(() => closeConnection("Collaboration access was revoked"));
+            }, 20_000);
           });
           clearTimeout(authTimer);
+          stopHeartbeat = heartbeat(socket, undefined, () => {
+            socketFailed = true;
+            removeConnection();
+          });
         } catch (error) {
-          if (connection) registry.remove(connection);
-          connection = undefined;
-          authenticated = false;
-          closeWithError(socket, error instanceof ClientError ? error.message : "Collaboration access denied");
+          closeConnection(error instanceof ClientError ? error.message : "Collaboration access denied");
         } finally {
           authenticating = false;
         }
         return;
       }
 
-      if (!message || message.type !== "update" || !validId(message.id)) return closeWithError(socket, "Invalid message");
+      if (!message || message.type !== "update" || !validId(message.id)) return closeConnection("Invalid message");
       const now = Date.now();
       if (now - windowStarted >= config.rateWindowMs) { windowStarted = now; updateCount = 0; }
-      if (++updateCount > config.maxUpdatesPerWindow) return closeWithError(socket, "Update rate exceeded", 1008);
+      if (++updateCount > config.maxUpdatesPerWindow) return closeConnection("Update rate exceeded", 1008);
 
       let update;
       try { update = decodeBase64(message.update, config.maxUpdateBytes); } catch (error) {
@@ -436,7 +576,7 @@ export async function startGateway(config = configFromEnvironment()) {
       }
       try {
         await queue.run(connection.capsuleId, async () => {
-          const result = await store.update(connection.capsuleId, connection.userId, update);
+          const result = await store.update(connection.capsuleId, connection.userId, update, connection.leaseId);
           // Both recipients and sender are checked again after the write commits.
           await registry.broadcast(connection.capsuleId, connection,
             { type: "update", update: Buffer.from(update).toString("base64"), revision: result.revision },
@@ -446,8 +586,7 @@ export async function startGateway(config = configFromEnvironment()) {
         });
       } catch (error) {
         if (error instanceof UnauthorizedError) {
-          registry.remove(connection);
-          closeWithError(socket, "Collaboration access was revoked");
+          closeConnection("Collaboration access was revoked");
         } else {
           safeJsonSend(socket, { type: "error", message: error instanceof ClientError ? error.message : "Unable to save update" });
         }
@@ -455,10 +594,16 @@ export async function startGateway(config = configFromEnvironment()) {
     });
 
     socket.on("close", () => {
+      socketFailed = true;
       clearTimeout(authTimer);
-      if (connection) registry.remove(connection);
+      stopHeartbeat();
+      removeConnection();
     });
-    socket.on("error", () => {});
+    socket.on("error", () => {
+      socketFailed = true;
+      stopHeartbeat();
+      removeConnection();
+    });
   });
 
   await new Promise((resolve, reject) => {

@@ -6,11 +6,13 @@ module CollaborationBrowserTest
 
   module_function
 
-  def free_port
-    server = TCPServer.new("127.0.0.1", 0)
-    server.addr[1]
-  ensure
-    server&.close
+  def server_port
+    @server_port ||= begin
+      server = TCPServer.new("127.0.0.1", 0)
+      server.addr[1]
+    ensure
+      server&.close
+    end
   end
 
   def wait_for_gateway(pid, log_path)
@@ -46,7 +48,7 @@ Before("@collaboration") do
   raise "Collaboration browser test must use the Rails test environment" unless Rails.env.test?
 
   Capybara.server_host = "localhost"
-  Capybara.server_port = CollaborationBrowserTest.free_port
+  Capybara.server_port = CollaborationBrowserTest.server_port
   Capybara.app_host = "http://localhost:#{Capybara.server_port}"
   log_path = Rails.root.join("tmp", "collaboration-browser-gateway-#{Process.pid}.log")
   environment = {
@@ -82,7 +84,7 @@ end
 
 def wait_for_collaboration
   expect(page).to have_current_path(/create\.html/)
-  expect(page).to have_css("#collaboration-status", text: /Message collaboration (connected|saved)/, visible: true, wait: 10)
+  expect(page).to have_css("#collaboration-status", text: /Poster collaboration (connected|saved)/, visible: true, wait: 10)
   expect(find_field("message-input")).not_to be_disabled
 end
 
@@ -114,14 +116,16 @@ end
 When("the owner changes the shared message to {string}") do |message|
   using_session(:collaboration_owner) do
     fill_in "message-input", with: message
-    expect(page).to have_css("#collaboration-status", text: "Message saved.", visible: true, wait: 10)
+    expect(page).to have_css("#collaboration-status", text: "Poster saved.", visible: true, wait: 10)
+    page.execute_script("document.activeElement.blur()")
   end
 end
 
 When("the collaborator changes the shared message to {string}") do |message|
   using_session(:collaboration_editor) do
     fill_in "message-input", with: message
-    expect(page).to have_css("#collaboration-status", text: "Message saved.", visible: true, wait: 10)
+    expect(page).to have_css("#collaboration-status", text: "Poster saved.", visible: true, wait: 10)
+    page.execute_script("document.activeElement.blur()")
   end
 end
 
@@ -156,7 +160,76 @@ end
 Then("the collaborator can no longer persist {string}") do |message|
   using_session(:collaboration_editor) do
     fill_in "message-input", with: message
-    expect(page).to have_css("#collaboration-status", text: /Message collaboration (stopped|is disconnected)/, visible: true, wait: 10)
+    expect(page).to have_css("#collaboration-status", text: /Poster collaboration (stopped|is disconnected)/, visible: true, wait: 10)
   end
   expect(@collaboration_capsule.reload.message).not_to eq(message)
+end
+
+def collaboration_block_geometry(label)
+  block = find("#poster-preview [aria-label='#{label}']")
+  page.evaluate_script("[arguments[0].style.left, arguments[0].style.top]", block)
+end
+
+def expect_shared_collaboration_poster
+  expect(page).to have_field("title-input", with: "Shared poster title", wait: 10)
+  expect(page).to have_css("#poster-preview [aria-label='Text block']", text: "Shared extra text", wait: 10)
+  canvas = find("#poster-preview .editor-canvas")
+  expect(page.evaluate_script("arguments[0].style.backgroundColor", canvas)).to eq("rgb(32, 41, 35)")
+  expect(collaboration_block_geometry("Text block")).to eq(@collaboration_text_geometry)
+  expect(page).to have_css("#poster-preview img[alt='Capsule image']", wait: 10)
+end
+
+When("the owner changes the poster title, theme, extra text, and geometry") do
+  using_session(:collaboration_owner) do
+    fill_in "title-input", with: "Shared poster title"
+    creation_step("design")
+    select "Night", from: "Theme"
+    click_button "Add message"
+    text_block = find("#poster-preview [aria-label='Text block']")
+    text_block.double_click
+    page.execute_script("arguments[0].firstChild.data = arguments[1]; arguments[0].dispatchEvent(new Event('input', { bubbles: true })); arguments[0].blur()", text_block, "Shared extra text")
+    drag_poster_element(find("#poster-preview [aria-label='Text block']"), 15, 10)
+    @collaboration_text_geometry = collaboration_block_geometry("Text block")
+    expect(@collaboration_text_geometry).not_to eq(["12%", "78%"])
+  end
+end
+
+When("the owner uploads an image to the poster") do
+  using_session(:collaboration_owner) do
+    attach_file "capsule-images", Rails.root.join("spec/fixtures/files/capsule.png"), visible: false
+    expect(page).to have_css("#poster-preview img[alt='Capsule image']", wait: 10)
+  end
+end
+
+Then("the collaborator sees the shared poster and image") do
+  using_session(:collaboration_editor) { expect_shared_collaboration_poster }
+end
+
+When("the collaborator reloads the shared draft") do
+  using_session(:collaboration_editor) do
+    visit "/create.html?id=#{@collaboration_capsule.id}"
+    wait_for_collaboration
+  end
+end
+
+When("the owner adds a recipient and seals the shared draft") do
+  @collaboration_recipient_email = "poster-recipient@example.test"
+  using_session(:collaboration_owner) do
+    creation_step("deliver")
+    fill_in "Recipient email", with: @collaboration_recipient_email
+    click_button "Add recipient"
+    expect(page).to have_content(@collaboration_recipient_email)
+    unlock_at = find("#unlock-at")
+    page.execute_script("arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('input', { bubbles: true })); arguments[0].dispatchEvent(new Event('change', { bubbles: true }))", unlock_at, 1.day.from_now.strftime("%Y-%m-%dT%H:%M"))
+    expect(find_button("Seal the capsule")).not_to be_disabled
+    click_button "Seal the capsule"
+    expect(page).to have_current_path(/capsule\.html/, wait: 10)
+  end
+end
+
+Then("the sealed capsule sends the recipient output") do
+  recipient = @collaboration_capsule.reload.recipients.find_by!(email: @collaboration_recipient_email)
+  expect(recipient.sealed_sent_at).to be_present
+  mail = ActionMailer::Base.deliveries.reverse.find { |delivery| delivery.to == [@collaboration_recipient_email] }
+  expect(mail.subject).to eq("A FutureMe capsule is waiting for you")
 end

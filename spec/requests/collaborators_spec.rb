@@ -42,6 +42,8 @@ RSpec.describe 'Capsule collaborators', type: :request do
     expect(response).to have_http_status(:forbidden)
     patch api_capsule_path(capsule), params: { capsule: { recipient_emails: ['other@example.com'], lock_version: capsule.reload.lock_version } }, as: :json
     expect(response).to have_http_status(:forbidden)
+    patch api_capsule_path(capsule), params: { capsule: { unlock_at: 1.day.from_now, lock_version: capsule.reload.lock_version } }, as: :json
+    expect(response).to have_http_status(:forbidden)
     post api_capsule_collaborators_path(capsule), params: { email: stranger.email_address }, as: :json
     expect(response).to have_http_status(:not_found)
     post logout_path

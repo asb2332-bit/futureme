@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import * as Y from "yjs";
 import { WebSocket } from "ws";
-import { applyMessageUpdate, configFromEnvironment, ConnectionRegistry, UnauthorizedError } from "./gateway.mjs";
+import { applyMessageUpdate, configFromEnvironment, ConnectionRegistry, heartbeat, UnauthorizedError } from "./gateway.mjs";
 
 const limits = { maxMessageBytes: 1024, maxStateBytes: 4096 };
 
@@ -81,6 +82,81 @@ test("validation errors identify the rejected Yjs change", () => {
   assert.throws(() => applyMessageUpdate(state, otherRoot, limits), /Update may only modify the message/);
 
   assert.throws(() => applyMessageUpdate(state, editFrom(state, "12345"), { maxMessageBytes: 4, maxStateBytes: 4096 }), /Message is too large/);
+});
+
+test("heartbeat terminates a connection that misses pong and stops on close", async () => {
+  const dead = new EventEmitter();
+  dead.readyState = WebSocket.OPEN;
+  dead.ping = () => {};
+  let expired = 0;
+  const terminated = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("heartbeat did not expire")), 200);
+    dead.terminate = () => { clearTimeout(timer); resolve(); };
+  });
+  heartbeat(dead, { intervalMs: 10, timeoutMs: 10 }, () => { expired += 1; });
+  await terminated;
+  assert.equal(expired, 1);
+
+  const healthy = new EventEmitter();
+  healthy.readyState = WebSocket.OPEN;
+  let healthyTerminated = false;
+  healthy.ping = () => queueMicrotask(() => healthy.emit("pong"));
+  healthy.terminate = () => { healthyTerminated = true; };
+  heartbeat(healthy, { intervalMs: 10, timeoutMs: 10 });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(healthyTerminated, false);
+  healthy.emit("close");
+
+  const closed = new EventEmitter();
+  closed.readyState = WebSocket.OPEN;
+  let pings = 0;
+  let closedTerminated = false;
+  closed.ping = () => { pings += 1; };
+  closed.terminate = () => { closedTerminated = true; };
+  heartbeat(closed, { intervalMs: 10, timeoutMs: 10 });
+  closed.emit("close");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(pings, 1);
+  assert.equal(closedTerminated, false);
+});
+
+test("registry reserves the owner slot and frees collaborator slots by account", () => {
+  const registry = new ConnectionRegistry();
+  const connections = new Map();
+  const connection = (userId) => {
+    const socket = {
+      readyState: WebSocket.OPEN,
+      sent: [],
+      send(message) { this.sent.push(JSON.parse(message)); },
+      close() { this.readyState = WebSocket.CLOSED; }
+    };
+    const client = { capsuleId: 7, userId, socket };
+    connections.set(userId, client);
+    return client;
+  };
+
+  const owner = connection(1);
+  const first = connection(2);
+  const second = connection(3);
+  const third = connection(4);
+  const fourth = connection(5);
+  registry.admit(owner, 1);
+  registry.admit(first, 1);
+  registry.admit(second, 1);
+  registry.admit(third, 1);
+  assert.throws(() => registry.admit(fourth, 1), /three collaborators/);
+
+  // A second tab for an admitted account does not consume another slot.
+  const firstTab = connection(2);
+  registry.admit(firstTab, 1);
+  registry.remove(third);
+  assert.doesNotThrow(() => registry.admit(fourth, 1));
+
+  // A removed editor is evicted before capacity is calculated for the next join.
+  registry.removeRevoked(7, 1, new Set(["2", "5"]));
+  assert.equal(second.socket.readyState, WebSocket.CLOSED);
+  assert.deepEqual(second.socket.sent, [{ type: "error", message: "Collaboration access was revoked" }]);
+  assert.doesNotThrow(() => registry.admit(third, 1));
 });
 
 test("revoked recipients are closed instead of receiving a broadcast", async () => {

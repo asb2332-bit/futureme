@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_04_065224) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_05_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -62,6 +62,19 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_04_065224) do
     t.index ["capsule_id"], name: "index_capsule_collaboration_documents_on_capsule_id", unique: true
   end
 
+  create_table "capsule_editor_leases", force: :cascade do |t|
+    t.bigint "capsule_id", null: false
+    t.bigint "user_id", null: false
+    t.string "connection_id", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["capsule_id", "user_id", "expires_at"], name: "idx_on_capsule_id_user_id_expires_at_58a6768bdc"
+    t.index ["capsule_id"], name: "index_capsule_editor_leases_on_capsule_id"
+    t.index ["connection_id"], name: "index_capsule_editor_leases_on_connection_id", unique: true
+    t.index ["user_id"], name: "index_capsule_editor_leases_on_user_id"
+  end
+
   create_table "capsule_editors", force: :cascade do |t|
     t.bigint "capsule_id", null: false
     t.bigint "user_id", null: false
@@ -100,6 +113,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_04_065224) do
     t.bigint "user_id"
     t.integer "lock_version", default: 0, null: false
     t.boolean "draft", default: false, null: false
+    t.string "creation_request_id"
+    t.index ["user_id", "creation_request_id"], name: "index_capsules_on_user_id_and_creation_request_id", unique: true, where: "(creation_request_id IS NOT NULL)"
     t.index ["user_id"], name: "index_capsules_on_user_id"
   end
 
@@ -120,6 +135,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_04_065224) do
   add_foreign_key "capsule_activities", "capsules", on_delete: :cascade
   add_foreign_key "capsule_activities", "users", on_delete: :cascade
   add_foreign_key "capsule_collaboration_documents", "capsules", on_delete: :cascade
+  add_foreign_key "capsule_editor_leases", "capsules", on_delete: :cascade
+  add_foreign_key "capsule_editor_leases", "users", on_delete: :cascade
   add_foreign_key "capsule_editors", "capsules", on_delete: :cascade
   add_foreign_key "capsule_editors", "users", on_delete: :cascade
   add_foreign_key "capsule_invitations", "capsules", on_delete: :cascade

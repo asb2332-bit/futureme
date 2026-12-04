@@ -34,6 +34,44 @@ RSpec.describe 'Capsules API', type: :request do
     expect(response_body.dig('errors', 'base')).to include('You can only create up to 5 capsules.')
   end
 
+  it 'returns the same draft when an Idempotency-Key is retried' do
+    key = SecureRandom.uuid
+    params = { capsule: { title: 'Draft', message: '', draft: true } }
+
+    expect {
+      post api_capsules_path, params: params, headers: { 'Idempotency-Key' => key }, as: :json
+    }.to change(Capsule, :count).by(1)
+    expect(response).to have_http_status(:created)
+    draft_id = response_body.fetch('id')
+
+    post api_capsules_path, params: { capsule: { title: 'Changed retry', message: '', draft: true } }, headers: { 'Idempotency-Key' => key }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(response_body).to include('id' => draft_id, 'title' => 'Draft')
+    expect(user.capsules.where(creation_request_id: key).count).to eq(1)
+  end
+
+  it 'enforces one creation key per user in the database' do
+    key = SecureRandom.uuid
+    user.capsules.create!(title: 'First', message: '', draft: true, creation_request_id: key)
+    duplicate = user.capsules.new(title: 'Duplicate', message: '', draft: true, creation_request_id: key)
+
+    expect { duplicate.save! }.to raise_error(ActiveRecord::RecordNotUnique)
+
+    other_user = User.create!(email_address: 'other@example.com', password: 'a-secure-password')
+    expect {
+      other_user.capsules.create!(title: 'Other draft', message: '', draft: true, creation_request_id: key)
+    }.not_to raise_error
+  end
+
+  it 'rejects an invalid Idempotency-Key or its use for a sealed capsule' do
+    post api_capsules_path, params: { capsule: { title: 'Draft', message: '', draft: true } }, headers: { 'Idempotency-Key' => 'not-a-uuid' }, as: :json
+    expect(response).to have_http_status(:unprocessable_entity)
+
+    post api_capsules_path, params: { capsule: { title: 'Sealed', message: 'Private', unlock_at: 1.day.from_now } }, headers: { 'Idempotency-Key' => SecureRandom.uuid }, as: :json
+    expect(response).to have_http_status(:unprocessable_entity)
+  end
+
   it 'rejects blank titles when creating or updating a draft' do
     post api_capsules_path, params: { capsule: { title: '  ', message: '', draft: true } }, as: :json
     expect(response).to have_http_status(:unprocessable_entity)
@@ -52,6 +90,7 @@ RSpec.describe 'Capsules API', type: :request do
 
     expect(response).to have_http_status(:created)
     expect(response_body).to include('title' => 'Graduation', 'locked' => true, 'message' => nil)
+    expect(response_body).not_to have_key('media_attachments')
   end
 
   it 'emails the owner only after a successful seal, not on edits' do
@@ -158,6 +197,7 @@ RSpec.describe 'Capsules API', type: :request do
     expect(response_body.fetch('video_url')).to all(include('/rails/active_storage/blobs/'))
     expect(response_body.fetch('audio_url')).to have_attributes(length: 2)
     expect(response_body.fetch('video_url')).to have_attributes(length: 2)
+    expect(response_body.fetch('media_attachments').map { |attachment| attachment.fetch('kind') }).to contain_exactly('audio', 'audio', 'video', 'video')
   end
 
   it 'adds multiple audio and video files when an unlocked capsule is edited' do
@@ -299,6 +339,24 @@ RSpec.describe 'Capsules API', type: :request do
     expect(response_body.first.fetch('design')).not_to have_key('sealed_blocks')
   end
 
+  it 'keeps v2 projection internals out of locked and list responses' do
+    design = { 'schema' => 2, 'blocks' => [{ 'id' => 'note-1', 'kind' => 'text', 'text' => 'Private note' }], 'deleted' => ['old-note'] }
+    capsule = user.capsules.create!(title: 'Birthday', message: 'Surprise!', unlock_at: 1.day.from_now, design: design)
+
+    get api_capsule_path(capsule)
+    %w[schema blocks deleted].each { |key| expect(response_body.fetch('design')).not_to have_key(key) }
+
+    get api_capsules_path
+    %w[schema blocks deleted].each { |key| expect(response_body.first.fetch('design')).not_to have_key(key) }
+
+    get api_capsule_path(capsule), params: { editing: true }
+    expect(response_body.fetch('design')).to include('schema' => 2, 'blocks' => design['blocks'], 'deleted' => design['deleted'])
+
+    capsule.update!(unlock_at: 1.minute.ago)
+    get api_capsule_path(capsule)
+    expect(response_body.fetch('design')).to include('schema' => 2, 'blocks' => design['blocks'], 'deleted' => design['deleted'])
+  end
+
   it 'returns sealed content of an unlocked capsule' do
     design = { 'sealed_blocks' => [{ 'id' => 'note-1', 'text' => 'Private note' }] }
     capsule = user.capsules.create!(title: 'Birthday', message: 'Surprise!', unlock_at: 1.day.from_now, design: design)
@@ -310,17 +368,17 @@ RSpec.describe 'Capsules API', type: :request do
     expect(response_body.fetch('design').fetch('sealed_blocks')).to eq(design['sealed_blocks'])
   end
 
-  it 'keeps the committed shared message when a draft is saved or sealed' do
+  it 'rejects stale whole-poster saves and seals from the committed projection' do
     capsule = user.capsules.create!(title: 'Draft', message: 'Committed text', draft: true)
     CapsuleCollaborationDocument.create!(capsule: capsule, state: 'yjs')
 
     patch api_capsule_path(capsule), params: { capsule: { title: 'Renamed', message: 'Stale browser text', draft: true,
       lock_version: capsule.lock_version } }, as: :json
 
-    expect(response).to have_http_status(:ok)
-    expect(capsule.reload.message).to eq('Committed text')
+    expect(response).to have_http_status(:conflict)
+    expect(capsule.reload).to have_attributes(title: 'Draft', message: 'Committed text')
 
-    patch api_capsule_path(capsule), params: { capsule: { draft: false, message: 'Still stale', unlock_at: 1.day.from_now,
+    patch api_capsule_path(capsule), params: { capsule: { draft: false, unlock_at: 1.day.from_now,
       lock_version: capsule.lock_version } }, as: :json
 
     expect(response).to have_http_status(:ok)
@@ -337,16 +395,29 @@ RSpec.describe 'Capsules API', type: :request do
     expect(capsule.reload.message).to eq('Owner edit')
   end
 
-  it 'validates an empty committed shared message when sealing' do
-    capsule = user.capsules.create!(title: 'Draft', message: '', draft: true)
+  it 'seals a blank shared message when its committed text blocks have content' do
+    capsule = user.capsules.create!(title: 'Draft', message: '', draft: true,
+      design: { 'sealed_blocks' => [{ 'kind' => 'text', 'text' => 'The poster text' }] })
     CapsuleCollaborationDocument.create!(capsule: capsule, state: 'yjs')
 
-    patch api_capsule_path(capsule), params: { capsule: { draft: false, message: 'Stale browser text', unlock_at: 1.day.from_now,
+    patch api_capsule_path(capsule), params: { capsule: { draft: false, unlock_at: 1.day.from_now,
+      lock_version: capsule.lock_version } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(capsule.reload).to have_attributes(draft: false, message: '')
+  end
+
+  it 'allows a blank shared draft title but requires one on seal' do
+    capsule = user.capsules.create!(title: 'Draft', message: 'Committed text', draft: true)
+    CapsuleCollaborationDocument.create!(capsule: capsule, state: 'yjs')
+    capsule.update!(title: '')
+
+    patch api_capsule_path(capsule), params: { capsule: { draft: false, unlock_at: 1.day.from_now,
       lock_version: capsule.lock_version } }, as: :json
 
     expect(response).to have_http_status(:unprocessable_entity)
-    expect(response_body.fetch('errors')).to have_key('message')
-    expect(capsule.reload).to have_attributes(draft: true, message: '')
+    expect(response_body.fetch('errors')).to have_key('title')
+    expect(capsule.reload).to have_attributes(draft: true, title: '')
   end
 
   it 'continues to save message text for drafts without a collaboration document' do

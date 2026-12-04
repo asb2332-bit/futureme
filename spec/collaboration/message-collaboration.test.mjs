@@ -50,7 +50,7 @@ test("accepts an existing empty server state without resurrecting the REST messa
   await new Promise((resolve) => setImmediate(resolve));
   const socket = Socket.instances[0];
   socket.open();
-  assert.deepEqual(socket.sent[0], { type: "auth", token: "token" });
+  assert.deepEqual(socket.sent[0], { type: "auth", token: "token", protocol: 2 });
   socket.receive({ type: "sync", state: encode(new Y.Doc()), revision: 1 });
 
   assert.equal(client.message.toString(), "");
@@ -80,6 +80,95 @@ test("merges a remote message without replacing a local document", async () => {
 
   assert.equal(client.message.toString(), "From another editor");
   assert.equal(displayed, "From another editor");
+});
+
+test("uses the shared poster document without client-side initialization", async () => {
+  Socket.instances = [];
+  const client = new MessageCollaboration({
+    capsuleId: 12, csrfToken: "csrf", initialPoster: { title: "must not be created" },
+    fetchImpl: async () => ({ ok: true, json: async () => ({ token: "token" }) }), WebSocketImpl: Socket, location: { hostname: "localhost" }
+  });
+  const state = new Y.Doc();
+  const poster = state.getMap("poster");
+  const title = new Y.Text(); title.insert(0, "Shared title");
+  const theme = new Y.Map(); theme.set("background_color", "#E3E7DF"); theme.set("accent_color", "#202923"); theme.set("font", "sans");
+  const blocks = new Y.Map();
+  for (const [id, kind] of [["title", "title"], ["message", "message"]]) {
+    const block = new Y.Map();
+    Object.entries({ kind, x: 1, y: 2, width: 3, height: 4, rotation: 0, visible: true, z: 1 }).forEach(([key, value]) => block.set(key, value));
+    blocks.set(id, block);
+  }
+  poster.set("schema", 2); poster.set("title", title); poster.set("theme", theme); poster.set("blocks", blocks); poster.set("deleted", new Y.Map());
+  client.start(); await new Promise((resolve) => setImmediate(resolve));
+  const socket = Socket.instances[0]; socket.open(); socket.receive({ type: "sync", state: encode(state) });
+  assert.equal(client.poster.get("title").toString(), "Shared title");
+  assert.equal(client.poster.get("blocks").size, 2);
+  assert.equal(client.pending.size, 0);
+});
+
+test("keeps block creation and tombstones outside local undo", () => {
+  const client = new MessageCollaboration({ capsuleId: 1, csrfToken: "csrf", location: { hostname: "localhost" } });
+  client.synced = true;
+  const blocks = new Y.Map();
+  const deleted = new Y.Map();
+  client.poster.set("blocks", blocks);
+  client.poster.set("deleted", deleted);
+  const note = new Y.Map(); note.set("x", 1);
+  client.transact(() => { blocks.set("note", note); }, false);
+  client.transact(() => { note.set("x", 2); });
+  client.stopCapturing();
+  client.transact(() => { deleted.set("note", true); }, false);
+  client.undo();
+  assert.ok(blocks.has("note"));
+  assert.equal(note.get("x"), 1);
+  assert.equal(deleted.get("note"), true);
+});
+
+test("restores a text selection after a remote insert", async () => {
+  Socket.instances = [];
+  let restored;
+  const client = new MessageCollaboration({
+    capsuleId: 12, csrfToken: "csrf", fetchImpl: async () => ({ ok: true, json: async () => ({ token: "token" }) }),
+    WebSocketImpl: Socket, location: { hostname: "localhost" },
+    onSelection: () => ({ id: "message", start: 1, end: 2 }), onMessage: (_, selection) => { restored = selection; }
+  });
+  const seed = new Y.Doc(); seed.getText("message").insert(0, "abc");
+  client.start(); await new Promise((resolve) => setImmediate(resolve));
+  const socket = Socket.instances[0]; socket.open(); socket.receive({ type: "sync", state: encode(seed) });
+  const remote = new Y.Doc(); Y.applyUpdate(remote, Y.encodeStateAsUpdate(seed)); remote.getText("message").insert(0, "X");
+  socket.receive({ type: "update", update: encode(remote) });
+  assert.equal(client.message.toString(), "Xabc");
+  assert.deepEqual(restored, { id: "message", start: 2, end: 3 });
+});
+
+test("rebases composed poster text over a remote edit", () => {
+  const client = new MessageCollaboration({ capsuleId: 1, csrfToken: "csrf", location: { hostname: "localhost" } });
+  const block = new Y.Map();
+  const text = new Y.Text(); text.insert(0, "Hello world"); block.set("text", text);
+  const blocks = new Y.Map(); blocks.set("note", block); client.poster.set("blocks", blocks);
+  client.synced = true;
+  const composition = client.beginTextComposition("note", 6, 11);
+  const remote = new Y.Doc(); Y.applyUpdate(remote, Y.encodeStateAsUpdate(client.document));
+  remote.getMap("poster").get("blocks").get("note").get("text").insert(0, "Remote ");
+  Y.applyUpdate(client.document, Y.encodeStateAsUpdate(remote));
+  client.finishTextComposition(composition, "Hello earth");
+  assert.equal(text.toString(), "Remote Hello earth");
+});
+
+test("publishes a fresh poster snapshot after a remote update", async () => {
+  Socket.instances = [];
+  let title;
+  const client = new MessageCollaboration({
+    capsuleId: 12, csrfToken: "csrf", fetchImpl: async () => ({ ok: true, json: async () => ({ token: "token" }) }),
+    WebSocketImpl: Socket, location: { hostname: "localhost" }, onChange: () => { title = client.poster.get("title")?.toString(); }
+  });
+  const seed = new Y.Doc();
+  const titleText = new Y.Text(); titleText.insert(0, "Before"); seed.getMap("poster").set("title", titleText);
+  client.start(); await new Promise((resolve) => setImmediate(resolve));
+  const socket = Socket.instances[0]; socket.open(); socket.receive({ type: "sync", state: encode(seed) });
+  const remote = new Y.Doc(); Y.applyUpdate(remote, Y.encodeStateAsUpdate(seed)); remote.getMap("poster").get("title").insert(6, " remote");
+  socket.receive({ type: "update", update: encode(remote) });
+  assert.equal(title, "Before remote");
 });
 
 test("concurrent inserts and deletions change only their spans", () => {
