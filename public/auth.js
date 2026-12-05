@@ -9,7 +9,11 @@ window.futuremeSession = fetch("/api/session", { cache: "no-store" }).then(async
   controls.replaceChildren();
   const link = (label, href) => { const a = document.createElement("a"); a.textContent = label; a.href = href; controls.append(a); };
   if (session.user) {
-    const email = document.createElement("span"); email.textContent = session.user.email_address; controls.append(email);
+    const account = document.createElement("span");
+    account.className = "account-name";
+    account.textContent = session.user.account_name || session.user.email_address;
+    account.title = session.user.email_address;
+    controls.append(account);
     if (session.user.role === "admin") link("Admin", "/admin");
     const form = document.createElement("form"); form.method = "post"; form.action = "/logout";
     const token = document.createElement("input"); token.type = "hidden"; token.name = "authenticity_token"; token.value = session.csrf_token;

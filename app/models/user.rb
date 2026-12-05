@@ -2,6 +2,7 @@ class User < ApplicationRecord
   has_secure_password validations: false
   has_many :capsules, dependent: :restrict_with_error
   has_many :capsule_editor_leases, dependent: :delete_all
+  has_many :capsule_messages, dependent: :delete_all
 
   normalizes :email_address, with: ->(email) { email.strip.downcase }
   validates :email_address, presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
@@ -11,6 +12,10 @@ class User < ApplicationRecord
   validates :google_uid, uniqueness: true, allow_nil: true
   validate do
     errors.add(:password, "must be at most 72 bytes") if password.present? && password.bytesize > 72
+  end
+
+  def account_name
+    email_address.split("@", 2).first
   end
 
   def admin?

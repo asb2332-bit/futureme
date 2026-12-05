@@ -39,7 +39,7 @@ function replaceText(text, value) {
 export { Y };
 
 export class MessageCollaboration {
-  constructor({ capsuleId, csrfToken, onMessage, onChange, onSelection, onStatus, onAccessLost, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, location = globalThis.location, retryDelay = 1000 }) {
+  constructor({ capsuleId, csrfToken, onMessage, onChange, onSelection, onStatus, onAccessLost, onActivity, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, location = globalThis.location, retryDelay = 1000 }) {
     this.capsuleId = capsuleId;
     this.csrfToken = csrfToken;
     this.onMessage = onMessage;
@@ -47,6 +47,9 @@ export class MessageCollaboration {
     this.onSelection = onSelection;
     this.onStatus = onStatus;
     this.onAccessLost = onAccessLost;
+    this.onActivity = onActivity;
+    this.activitySupported = false;
+    this.lastActivityAt = 0;
     this.fetch = fetchImpl.bind(globalThis);
     this.WebSocket = WebSocketImpl;
     this.url = collaborationUrl(location);
@@ -95,6 +98,13 @@ export class MessageCollaboration {
     if (!this.synced) return false;
     this.document.transact(change, trackUndo ? LOCAL : NO_UNDO);
     return true;
+  }
+
+  reportActivity(action, block) {
+    const now = Date.now();
+    if (!this.activitySupported || this.socket?.readyState !== this.WebSocket.OPEN || now - this.lastActivityAt < 240) return;
+    this.lastActivityAt = now;
+    try { this.socket.send(JSON.stringify({ type: "activity", action, block })); } catch { /* Activity expires without affecting edits. */ }
   }
 
   stopCapturing() { this.undoManager.stopCapturing(); }
@@ -181,6 +191,11 @@ export class MessageCollaboration {
     let message;
     try { message = JSON.parse(data); } catch { socket.close(); return; }
     if (message.type === "error") return this.fail(typeof message.message === "string" ? message.message : "The collaboration server rejected the update.");
+    if (message.type === "activity") {
+      if (this.synced && Number.isSafeInteger(message.userId) && typeof message.email === "string" && typeof message.block === "string" &&
+          ["typing", "dragging", "resizing", "rotating"].includes(message.action)) this.onActivity?.(message);
+      return;
+    }
     if (message.type === "ack" && typeof message.id === "string") {
       if (this.pending.delete(message.id)) this.acknowledged = true;
       this.sent.delete(message.id);
@@ -190,6 +205,7 @@ export class MessageCollaboration {
     if ((message.type === "sync" || message.type === "update") && typeof message.update !== "string" && typeof message.state !== "string") return socket.close();
     if (message.type === "sync") {
       if (!this.applyRemote(message.state, true)) return;
+      this.activitySupported = message.activity === true;
       this.synced = true;
       this.flush();
       this.updateStatus();

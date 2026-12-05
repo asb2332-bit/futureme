@@ -1,5 +1,9 @@
-A FutureMe capsule shared with you is ready to open.
+<% if @link -%>
+A FutureMe capsule is ready to open.
 
 <%= @link %>
 
 Sign in or create a FutureMe account with this email address to view it.
+<% else -%>
+The FutureMe capsule you helped create is now unlocked.
+<% end -%>

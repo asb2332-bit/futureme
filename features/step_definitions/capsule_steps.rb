@@ -76,7 +76,7 @@ end
 
 When('I write a title and message in the creation form') do
   fill_in 'title-input', with: 'A future memory'
-  fill_in 'message-input', with: 'Keep this message.'
+  fill_in 'personal-message', with: 'Keep this message.'
 end
 
 When('I move through the creation steps') do
@@ -87,7 +87,7 @@ end
 
 Then('the creation form retains the title and message') do
   expect(find_field('title-input').value).to eq('A future memory')
-  expect(find_field('message-input').value).to eq('Keep this message.')
+  expect(find_field('personal-message').value).to eq('Keep this message.')
 end
 
 When('I visit FutureMe') do

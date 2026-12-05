@@ -35,7 +35,7 @@ RSpec.describe 'Authentication and authorization', type: :request do
   it 'logs in and clears access on logout' do
     login
     get '/api/session'
-    expect(JSON.parse(response.body).dig('user', 'email_address')).to eq(user.email_address)
+    expect(response.parsed_body.fetch('user')).to include('email_address' => user.email_address, 'account_name' => 'owner')
     post '/logout'
     get '/api/capsules'
     expect(response).to have_http_status(:unauthorized)

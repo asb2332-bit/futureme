@@ -295,6 +295,7 @@ function unplacedMediaHTML(capsule) {
 }
 
 function showOpened(capsule) {
+  const sections = capsule.message_sections || [];
   view.innerHTML = `${backLink()}
     <section class="cap-page opened-capsule">
       <div class="opening" id="capsule-poster">
@@ -310,6 +311,12 @@ function showOpened(capsule) {
           <dt>Unlocked</dt><dd>${esc(Postal.formatDate(capsule.unlock_at))}</dd>
           <dt>Inside</dt><dd>${esc(Postal.insideText(capsule.contents))}</dd>
         </dl>
+        ${sections.length ? `<section class="message-sections" aria-labelledby="opened-messages-heading">
+          <h3 id="opened-messages-heading">Messages</h3>
+          <div class="message-section-list">${sections.map(section => `<article class="message-section-card">
+            <h4>${esc(section.author)}</h4><p>${esc(section.body)}</p>
+          </article>`).join("")}</div>
+        </section>` : ""}
         ${unplacedMediaHTML(capsule)}
         ${(capsule.documents || []).map(doc => `<p><a href="${esc(doc.url)}">${esc(doc.name)}</a></p>`).join("")}
         <div class="row">

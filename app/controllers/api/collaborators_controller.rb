@@ -31,6 +31,7 @@ class Api::CollaboratorsController < ApplicationController
   def destroy
     capsule = current_user.capsules.find(params[:capsule_id])
     capsule.with_lock do
+      return render json: { error: "A sealed capsule cannot be edited." }, status: :conflict unless capsule.draft?
       invitation = capsule.capsule_invitations.find(params[:id])
       user = User.find_by(email_address: invitation.email)
       capsule.capsule_editors.where(user: user).destroy_all if user

@@ -29,6 +29,7 @@ Rails.application.routes.draw do
       post "seal_schedule", to: "capsules#schedule_seal"
       delete "seal_schedule", to: "capsules#cancel_seal"
       resource :collaboration_session, only: :create
+      resource :message_sections, only: %i[show update], controller: "capsule_messages"
       resources :collaborators, only: %i[create destroy]
     end
   end

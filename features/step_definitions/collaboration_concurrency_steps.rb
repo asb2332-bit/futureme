@@ -8,7 +8,7 @@ end
 def wait_for_concurrency_connection
   expect(page).to have_current_path(/create\.html/)
   expect(page).to have_css("#collaboration-status", text: "Poster collaboration connected.", visible: true, wait: 10)
-  expect(find_field("message-input")).not_to be_disabled
+  expect(find_field("personal-message")).not_to be_disabled
 end
 
 def concurrency_login(user)
@@ -16,7 +16,7 @@ def concurrency_login(user)
   fill_in "Email", with: user.email_address
   fill_in "Password", with: "a-secure-password"
   click_button "Log in"
-  expect(page).to have_content(user.email_address)
+  expect(page).to have_css(".account-name[title='#{user.email_address}']")
 end
 
 def concurrency_login_and_open(user, capsule)
@@ -102,7 +102,7 @@ Then("the fourth distinct collaborator can connect to the draft") do
         sleep 0.1
       end
     end
-    expect(find_field("message-input")).not_to be_disabled
+    expect(find_field("personal-message")).not_to be_disabled
   end
 rescue Timeout::Error
   raise "The fourth collaborator did not connect after the first collaborator left"

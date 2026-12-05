@@ -9,10 +9,12 @@ class Capsule < ApplicationRecord
   validate :documents_are_valid
 
   belongs_to :user, optional: true
-  has_many :recipients, class_name: "CapsuleRecipient", dependent: :destroy
+  has_many :recipients, -> { where(notification_only: false) }, class_name: "CapsuleRecipient"
+  has_many :notification_recipients, class_name: "CapsuleRecipient", dependent: :destroy
   has_many :capsule_invitations, dependent: :destroy
   has_many :capsule_editors, dependent: :destroy
   has_many :capsule_editor_leases, dependent: :delete_all
+  has_many :message_sections, class_name: "CapsuleMessage", dependent: :delete_all
   has_one :collaboration_document, class_name: "CapsuleCollaborationDocument", dependent: :destroy
   has_many_attached :images
   has_many_attached :audio
@@ -36,6 +38,15 @@ class Capsule < ApplicationRecord
     !unlocked?
   end
 
+  def editor_message_sections
+    message_sections.where(user_id: user_id).or(message_sections.where(user_id: capsule_editors.select(:user_id)))
+  end
+
+  def message_content?
+    message.present? || Array(design["sealed_blocks"]).any? { |block| block.is_a?(Hash) && block["text"].present? } ||
+      (persisted? && editor_message_sections.pluck(:body).any?(&:present?))
+  end
+
   private
 
   def existing_collaboration_draft?
@@ -43,7 +54,7 @@ class Capsule < ApplicationRecord
   end
 
   def message_or_text_block_is_present
-    return if message.present? || Array(design["sealed_blocks"]).any? { |block| block.is_a?(Hash) && block["text"].present? }
+    return if message_content?
 
     errors.add(:message, "can't be blank")
   end

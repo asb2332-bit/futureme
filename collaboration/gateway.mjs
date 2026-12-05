@@ -448,7 +448,10 @@ async function verifyToken(token, config) {
   try { body = await response.json(); } catch { throw new UnauthorizedError(); }
   if (!body || !Number.isSafeInteger(Number(body.user_id)) || Number(body.user_id) < 1 ||
       !Number.isSafeInteger(Number(body.capsule_id)) || Number(body.capsule_id) < 1) throw new UnauthorizedError();
-  return { userId: Number(body.user_id), capsuleId: Number(body.capsule_id) };
+  return {
+    userId: Number(body.user_id), capsuleId: Number(body.capsule_id),
+    email: typeof body.email_address === "string" ? body.email_address.slice(0, 254) : null
+  };
 }
 
 function upgradeAllowed(request, config) {
@@ -496,6 +499,7 @@ export async function startGateway(config = configFromEnvironment()) {
     const maxFrameBytes = Math.max(16 * 1024, Math.ceil(config.maxUpdateBytes / 3) * 4 + 1024);
     let windowStarted = Date.now();
     let updateCount = 0;
+    let lastActivityAt = 0;
     const authTimer = setTimeout(() => closeConnection("Authentication timed out"), config.authTimeoutMs);
     let stopHeartbeat = () => {};
     let leaseTimer;
@@ -546,7 +550,7 @@ export async function startGateway(config = configFromEnvironment()) {
               return sync;
             });
             authenticated = true;
-            if (!safeJsonSend(socket, { type: "sync", protocol: 2, state: Buffer.from(sync.state).toString("base64"), revision: sync.revision })) throw new ClientError("Connection closed");
+            if (!safeJsonSend(socket, { type: "sync", protocol: 2, activity: true, state: Buffer.from(sync.state).toString("base64"), revision: sync.revision })) throw new ClientError("Connection closed");
             leaseTimer = setInterval(() => {
               const current = connection;
               if (!current) return;
@@ -565,6 +569,27 @@ export async function startGateway(config = configFromEnvironment()) {
           closeConnection(error instanceof DeletedCapsuleError ? "This capsule was deleted by its owner" : error instanceof UnauthorizedError ? "Collaboration access was revoked" : error instanceof ClientError ? error.message : "Collaboration access denied");
         } finally {
           authenticating = false;
+        }
+        return;
+      }
+
+      if (message?.type === "activity") {
+        const now = Date.now();
+        const sender = connection;
+        if (now - lastActivityAt < 200 || !sender.email || !validId(message.block) ||
+            !["typing", "dragging", "resizing", "rotating"].includes(message.action)) return;
+        lastActivityAt = now;
+        try {
+          await queue.run(sender.capsuleId, async () => {
+            if (sender !== connection) return;
+            await store.authorizeAndSend(sender.capsuleId, sender.userId, () => true);
+            await registry.broadcast(sender.capsuleId, sender,
+              { type: "activity", userId: sender.userId, email: sender.email, action: message.action, block: message.block },
+              (capsuleId, userId, send) => store.authorizeAndSend(capsuleId, userId, send));
+          });
+        } catch (error) {
+          if (error instanceof UnauthorizedError) closeConnection("Collaboration access was revoked");
+          else if (error instanceof DeletedCapsuleError) closeConnection("This capsule was deleted by its owner");
         }
         return;
       }

@@ -123,7 +123,7 @@ FUTUREME_SMTP_USER=your-smtp-username
 FUTUREME_SMTP_PASSWORD=your-smtp-password
 ```
 
-In production, schedule `bin/rails capsules:notify_recipients` regularly. The job sends pending seal notices and unlock notices.
+In production, run `bin/rails capsules:notify_recipients` every minute. Capsule owners, accepted collaborators, and delivery recipients receive a seal confirmation, an advance reminder, and an unlock notice. Reminders are scheduled 24 hours before unlock, or one hour before unlock when there is less than a day’s notice. Capsules with less than an hour to go receive the seal and unlock notices. Delivery recipients can open the capsule through their signed link.
 
 ## Run tests
 

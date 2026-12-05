@@ -60,8 +60,9 @@ RSpec.describe 'Capsule recipients', type: :request do
     expect {
       patch api_capsule_path(capsule), params: { capsule: { draft: false, message: 'Ready',
         unlock_at: 1.day.from_now, lock_version: capsule.lock_version } }, as: :json
-    }.to change(ActionMailer::Base.deliveries, :count).by(1)
+    }.to change(ActionMailer::Base.deliveries, :count).by(2)
     expect(response).to have_http_status(:ok)
+    expect(ActionMailer::Base.deliveries.last(2).flat_map(&:to)).to match_array([owner.email_address, recipient.email_address])
   end
 
   it 'denies a shared link to a different account and revokes removed recipients' do
@@ -69,8 +70,11 @@ RSpec.describe 'Capsule recipients', type: :request do
     share = capsule.recipients.create!(email: recipient.email_address)
     link = capsule_invitation_link_path(share.signed_id(purpose: :capsule_share))
     stranger = User.create!(email_address: 'stranger@example.com', password: 'secure-password-123')
+    notification = capsule.notification_recipients.create!(email: stranger.email_address, notification_only: true)
     login(stranger)
     get link
+    expect(response).to have_http_status(:not_found)
+    get capsule_invitation_link_path(notification.signed_id(purpose: :capsule_share))
     expect(response).to have_http_status(:not_found)
     get api_capsule_path(capsule)
     expect(response).to have_http_status(:not_found)

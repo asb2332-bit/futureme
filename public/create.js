@@ -14,6 +14,7 @@ const imageInput = $("#capsule-images");
 const audioInput = $("#capsule-audio");
 const videoInput = $("#capsule-video");
 const posterPreview = $("#poster-preview");
+const personalPreview = $("#personal-message-preview");
 const sealButton = $("#seal-capsule");
 const cancelSealButton = $("#cancel-seal-schedule");
 const sealScheduleStatus = $("#seal-schedule-status");
@@ -34,10 +35,11 @@ let mediaManifest = [];
 let legacyDesign = null;
 let collaboratorList = [];
 let accountEmail = "";
-let previewEmail = "";
-let previewActivity = "idle";
 let currentStep = editingCapsuleId ? "write" : "collaborate";
 const collaboratorColors = ["#6f56a5", "#167f78", "#b85c2b"];
+const activeEditorColors = ["#2555a2", ...collaboratorColors];
+const remoteActivity = new Map();
+const activityTimeout = 2000;
 const defaultMediaBlock = { x: 12, y: 48, width: 35, height: 25 };
 let manifestRefreshTimer;
 let draftCreationPromise;
@@ -106,6 +108,9 @@ function legacyPoster() {
 function mediaUrls() { return Object.fromEntries(mediaManifest.map((item) => [item.id, item.url])); }
 function renderPoster() {
   const value = poster();
+  personalPreview.style.backgroundColor = value.theme.background_color;
+  personalPreview.style.color = value.theme.accent_color;
+  personalPreview.dataset.font = value.theme.font;
   const presetName = Object.keys(themePresets).find(name => Object.entries(themePresets[name]).every(([key, color]) => value.theme[key]?.toLowerCase() === color.toLowerCase()));
   presetInput.value = presetName || "";
   document.querySelectorAll("[data-swatch]").forEach(button => {
@@ -113,8 +118,6 @@ function renderPoster() {
     button.disabled = presetInput.disabled;
   });
   const layers = Object.entries(value.blocks).filter(([id, block]) => block.visible !== false && !value.deleted[id]);
-  const remote = collaboratorList.find(item => item.email === previewEmail);
-  const designing = currentStep === "design" && previewActivity === "designing" && remote;
   $("#layers").replaceChildren(...layers.map(([id, block]) => {
     const row = document.createElement("li");
     const button = document.createElement("button");
@@ -122,7 +125,7 @@ function renderPoster() {
     button.textContent = block.text || block.kind;
     button.setAttribute("aria-pressed", String(id === selectedBlockId));
     const detail = document.createElement("small");
-    detail.textContent = designing && id === "message" ? remote.email + " · preview" : ["title", "icon"].includes(id) ? "Envelope" : "Sealed";
+    detail.textContent = ["title", "icon"].includes(id) ? "Envelope" : "Sealed";
     button.append(detail);
     button.addEventListener("click", () => { selectedBlockId = id; renderPoster(); });
     row.append(button);
@@ -135,7 +138,7 @@ function renderPoster() {
   $("#poster-icon").value = value.theme.icon ?? "⏳";
   window.PosterIsland.render(posterPreview, {
     poster: value, messageText, selectedBlockId, mediaUrls: mediaUrls(),
-    previewEditor: designing ? { email: remote.email, color: colorFor(remote) } : null,
+    activeEditors: Array.from(remoteActivity.values()),
     onSelect: (id) => { selectedBlockId = id; renderPoster(); },
     onBlockChange: updateBlock,
     onTextChange: updateText,
@@ -186,7 +189,7 @@ function transact(change, trackUndo = true) {
   formErrors.textContent = "";
   return collaboration.transact(change, trackUndo);
 }
-function updateBlock(id, changes) {
+function updateBlock(id, changes, mode) {
   if (!collaboration?.synced) return;
   const blocks = collaboration.poster.get("blocks");
   transact(() => {
@@ -198,9 +201,11 @@ function updateBlock(id, changes) {
     }
     if (block) Object.entries(changes).forEach(([key, value]) => block.set(key, value));
   });
+  if (mode) collaboration.reportActivity({ drag: "dragging", resize: "resizing", rotate: "rotating" }[mode], id);
   renderPoster();
 }
 function updateText(id, text) {
+  collaboration?.reportActivity("typing", id);
   if (id === "title") { titleText = text; titleInput.value = text; scheduleDraftCreation(); }
   if (id === "message") { messageText = text; messageInput.value = text; }
   if (collaboration?.synced) collaboration.setText(id, text);
@@ -214,7 +219,10 @@ function beginPosterTextComposition(id, selection) {
 function finishPosterTextComposition(id, value) {
   const composition = posterCompositions.get(id);
   posterCompositions.delete(id);
-  if (composition) collaboration.finishTextComposition(composition, value);
+  if (composition) {
+    collaboration.finishTextComposition(composition, value);
+    collaboration.reportActivity("typing", id);
+  }
   else updateText(id, value);
   renderPoster();
 }
@@ -538,7 +546,7 @@ function startCollaboration() {
     onChange: (position) => {
       syncInputs(position); renderPoster();
       restorePosterSelection(position); renderMediaManifest(); scheduleManifestRefresh();
-    }, onStatus: setCollaborationStatus, onAccessLost: collaborationAccessLost
+    }, onStatus: setCollaborationStatus, onAccessLost: collaborationAccessLost, onActivity: showRemoteActivity
   });
   window.futuremeSession.then((session) => { collaboration.csrfToken = session.csrf_token; collaboration.start(); }).catch(() => setCollaborationStatus("unavailable"));
 }
@@ -566,15 +574,13 @@ async function ensureDraft() {
     history.replaceState(null, "", `/create.html?id=${encodeURIComponent(editingCapsuleId)}`);
     $("#cancel-edit").href = `/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`;
     enableCapsuleDeletion();
+    window.capsuleMessages.start(editingCapsuleId);
     startCollaboration();
     if (collaboratorList.length) sendPendingCollaborators().catch(error => { $("#collaborator-error").textContent = error.message; });
     if (deliveryDirty) scheduleDeliverySave();
     return editingCapsuleId;
   })();
   try { return await draftCreationPromise; } finally { draftCreationPromise = null; }
-}
-function hasExtraText() {
-  return Object.values(poster().blocks).some((block) => block.kind === "text" && String(block.text || "").trim());
 }
 function scheduleDeliverySave() {
   updateReview();
@@ -654,9 +660,10 @@ async function scheduleSeal() {
   if (!titleText.trim()) throw new Error("Title can’t be blank");
   if (!editingCapsuleId) await ensureDraft();
   if (!["connected", "saved"].includes(collaborationStatus)) throw new Error("Wait for poster changes to sync before scheduling sealing.");
-  if (!(messageText.trim() || hasExtraText()) || !unlockAtInput.value) throw new Error(!(messageText.trim() || hasExtraText()) ? "Message can’t be blank" : "Unlock at can’t be blank");
+  if (!unlockAtInput.value) throw new Error("Unlock at can’t be blank");
   if (new Date(unlockAtInput.value).getTime() <= Date.now() + 5 * 60 * 1000) throw new Error("Set the unlock time at least five minutes from now before scheduling sealing.");
   setSaving(true);
+  await window.capsuleMessages.flush();
   await flushDeliverySettings();
   await sendPendingCollaborators();
   const session = await window.futuremeSession;
@@ -692,30 +699,44 @@ function avatar(email, color) {
   node.textContent = initials(email); node.title = email;
   return node;
 }
+function showRemoteActivity(activity) {
+  if (activity.email === accountEmail) return;
+  const previous = remoteActivity.get(activity.userId);
+  clearTimeout(previous?.timer);
+  const timer = setTimeout(() => {
+    remoteActivity.delete(activity.userId);
+    renderActivity();
+    renderPoster();
+  }, activityTimeout);
+  remoteActivity.set(activity.userId, { ...activity, timer, color: activeEditorColors[activity.userId % activeEditorColors.length] });
+  if (previous?.action === activity.action && previous?.block === activity.block) return;
+  renderActivity();
+  renderPoster();
+}
+
 function renderActivity() {
-  const member = collaboratorList.find(item => item.email === previewEmail);
   const self = collaboratorList.find(item => item.email === accountEmail);
   const color = owner || !self ? "var(--blue)" : colorFor(self);
+  const active = Array.from(remoteActivity.values());
   $("#owner-avatar").textContent = initials(accountEmail);
   $("#owner-avatar").style.setProperty("--collaborator-color", color);
   $("#owner-email").textContent = accountEmail || "Your account";
   $("#account-role").textContent = owner ? "You · Owner" : "You · Editor";
-  $("#presence-avatars").replaceChildren(avatar(accountEmail, color), ...(member ? [avatar(member.email, colorFor(member))] : []));
-  $("#presence-avatars").setAttribute("aria-label", member ? "Activity preview with " + member.email : "Your account");
-  $("#presence-count").textContent = member ? "Activity preview" : "Your editing session";
-  $("#presence-activity").textContent = member ? member.email + " · " + ({ idle: "viewing", writing: "writing", designing: "editing poster" })[previewActivity] : "";
-  const writing = member && currentStep === "write" && previewActivity === "writing";
-  $("#message-field").classList.toggle("remote-active", Boolean(writing));
-  $("#message-activity").hidden = !writing;
-  if (writing) {
-    $("#message-field").style.setProperty("--remote-color", colorFor(member));
-    $("#message-activity").textContent = member.email + " · writing preview";
+  $("#presence-avatars").replaceChildren(avatar(accountEmail, color), ...active.map(editor => avatar(editor.email, editor.color)));
+  $("#presence-avatars").setAttribute("aria-label", active.length ? `Editing with ${active.map(editor => editor.email).join(", ")}` : "Your account");
+  $("#presence-count").textContent = active.length ? `${active.length} ${active.length === 1 ? "collaborator" : "collaborators"} editing` : "Your editing session";
+  $("#presence-activity").textContent = active.map(editor => `${editor.email} · ${editor.action}`).join(" | ");
+  const writing = active.filter(editor => editor.action === "typing" && editor.block === "message");
+  $("#message-field").classList.toggle("remote-active", writing.length > 0);
+  $("#message-activity").hidden = writing.length === 0;
+  if (writing.length) {
+    $("#message-field").style.setProperty("--remote-color", writing[0].color);
+    $("#message-activity").textContent = writing.map(editor => editor.email).join(", ");
   }
 }
 
 function renderCollaborators(items) {
   collaboratorList = items;
-  if (!items.some(item => item.email === previewEmail)) previewEmail = "";
   renderActivity();
   updateReview();
   const list = $("#collaborator-list"); list.replaceChildren();
@@ -740,21 +761,6 @@ function renderCollaborators(items) {
         renderCollaborators(collaboratorList.filter((item) => item.id !== collaborator.id));
       });
       row.append(remove);
-    }
-    if (collaborator.email !== accountEmail) {
-      const label = document.createElement("label"); label.className = "collaborator-preview";
-      label.textContent = "Preview activity · local only";
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", "Preview activity for " + collaborator.email);
-      for (const [value, text] of [["off", "Off"], ["idle", "Here but idle"], ["writing", "Writing message"], ["designing", "Editing poster"]]) select.add(new Option(text, value));
-      select.value = previewEmail === collaborator.email ? previewActivity : "off";
-      select.onchange = () => {
-        previewEmail = select.value === "off" ? "" : collaborator.email;
-        previewActivity = select.value;
-        renderCollaborators(items); renderPoster();
-        Array.from(list.querySelectorAll("select")).find(control => control.getAttribute("aria-label") === select.getAttribute("aria-label"))?.focus();
-      };
-      label.append(select); row.append(label);
     }
     list.append(row);
   });
@@ -800,7 +806,7 @@ async function loadCapsule() {
   enableCapsuleDeletion();
   $("#cancel-edit").href = `/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`;
   renderPoster();
-  if (draft) { startCollaboration(); loadMediaManifest().catch((error) => { formErrors.textContent = error.message; }); refreshSealSchedule().catch(() => {}); }
+  if (draft) { window.capsuleMessages.start(editingCapsuleId); startCollaboration(); loadMediaManifest().catch((error) => { formErrors.textContent = error.message; }); refreshSealSchedule().catch(() => {}); }
   else setCollaborationStatus("saved");
   renderSealSchedule();
 }
@@ -858,7 +864,16 @@ async function addMediaFiles(files, expectedKind) {
   input.value = "";
   addMediaFiles(files, kind).catch(error => { formErrors.textContent = error.message; });
 }));
-const stage = $(".stage");
+const stage = $("#stage");
+const personalStage = $("#personal-preview-stage");
+const previewButtons = document.querySelectorAll("[data-preview-mode]");
+previewButtons.forEach(button => button.addEventListener("click", () => {
+  const personal = button.dataset.previewMode === "personal";
+  stage.hidden = personal;
+  personalStage.hidden = !personal;
+  $("#preview-title").textContent = personal ? "Your message" : "Your poster";
+  previewButtons.forEach(option => option.setAttribute("aria-pressed", String(option === button)));
+}));
 stage.addEventListener("dragover", event => {
   if (event.dataTransfer.types.includes("Files")) event.preventDefault();
 });
@@ -868,6 +883,7 @@ stage.addEventListener("drop", event => {
   addMediaFiles(Array.from(event.dataTransfer.files)).catch(error => { formErrors.textContent = error.message; });
 });
 window.addEventListener("keydown", (event) => {
+  if (event.target.closest?.("#personal-message, #personal-preview-stage")) return;
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); collaboration?.undo(); return; }
   if ((event.key === "Delete" || event.key === "Backspace") && !event.target.isContentEditable && !/^(TEXTAREA|SELECT|INPUT)$/.test(event.target.tagName)) { event.preventDefault(); deleteSelectedBlock(); }
 });

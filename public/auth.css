@@ -9,9 +9,12 @@
 .admin-card { max-width: 850px; overflow-x: auto; }
 .admin-card table { width: 100%; text-align: left; border-collapse: collapse; }
 .admin-card th, .admin-card td { padding: 12px; border-bottom: 1px solid #bec7b9; }
-.account-nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-left: auto; }
+.account-nav { display: flex; min-width: 0; align-items: center; justify-content: flex-end; gap: 4px 16px; flex-wrap: wrap; margin-left: auto; }
+.account-nav:has(.account-name) { flex-wrap: nowrap; }
+.account-nav form { flex: none; margin: 0; }
 .account-nav a, .account-nav button { color: var(--ink, #202923); font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; background: none; border: 0; cursor: pointer; }
 .site-nav .account-nav, .site-nav .account-nav span { text-transform: none; letter-spacing: normal; }
+.account-nav .account-name { min-width: 0; max-width: min(100%, 32ch); overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 
 .account-card h1 { letter-spacing: -0.035em; }
 .account-shell a { color: #314f37; }

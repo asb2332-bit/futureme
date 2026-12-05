@@ -26,7 +26,7 @@ RSpec.describe "Collaboration verification", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(response.headers["Cache-Control"]).to eq("no-store")
-    expect(response.parsed_body).to eq("user_id" => editor.id, "capsule_id" => capsule.id)
+    expect(response.parsed_body).to eq("user_id" => editor.id, "capsule_id" => capsule.id, "email_address" => editor.email_address)
   end
 
   it "skips CSRF protection only for token verification" do

@@ -79,13 +79,13 @@ def collaboration_login(email)
   fill_in "Email", with: email
   fill_in "Password", with: "a-secure-password"
   click_button "Log in"
-  expect(page).to have_content(email)
+  expect(page).to have_css(".account-name[title='#{email}']")
 end
 
 def wait_for_collaboration
   expect(page).to have_current_path(/create\.html/)
   expect(page).to have_css("#collaboration-status", text: /Poster collaboration (connected|saved)/, visible: true, wait: 10)
-  expect(find_field("message-input")).not_to be_disabled
+  expect(find_field("personal-message")).not_to be_disabled
 end
 
 Given("an owner and accepted collaborator are signed in to a shared draft") do

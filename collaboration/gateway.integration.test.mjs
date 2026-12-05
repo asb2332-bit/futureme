@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { on } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import pg from "pg";
@@ -142,7 +143,7 @@ test("Postgres-backed WebSocket sync persists a Yjs update", { skip: !databaseUr
   }
 });
 
-test("Postgres-backed gateway merges concurrent edits to the same poster title", { skip: !databaseUrl }, async () => {
+test("Postgres-backed gateway merges edits and identifies the active editors in a four-user draft", { skip: !databaseUrl }, async () => {
   const pool = new Pool({ connectionString: databaseUrl });
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const sockets = [];
@@ -161,10 +162,12 @@ test("Postgres-backed gateway merges concurrent edits to the same poster title",
   }
 
   try {
-    for (const name of ["owner", "editor"]) {
+    const names = ["owner", "editor", "second-editor", "third-editor"];
+    const emails = names.map(name => `gateway-concurrent-${name}-${suffix}@example.test`);
+    for (const email of emails) {
       const user = await pool.query(
         "INSERT INTO users (email_address, created_at, updated_at) VALUES ($1, NOW(), NOW()) RETURNING id",
-        [`gateway-concurrent-${name}-${suffix}@example.test`]
+        [email]
       );
       userIds.push(user.rows[0].id);
     }
@@ -173,17 +176,19 @@ test("Postgres-backed gateway merges concurrent edits to the same poster title",
       ["Shared title", "Hello", userIds[0]]
     );
     capsuleId = capsule.rows[0].id;
-    await pool.query("INSERT INTO capsule_editors (capsule_id, user_id) VALUES ($1, $2)", [capsuleId, userIds[1]]);
-    const tokenUsers = new Map([["title-owner", userIds[0]], ["title-editor", userIds[1]]]);
+    for (const userId of userIds.slice(1)) {
+      await pool.query("INSERT INTO capsule_editors (capsule_id, user_id) VALUES ($1, $2)", [capsuleId, userId]);
+    }
+    const tokenUsers = new Map(names.map((name, index) => [`title-${name}`, { user_id: userIds[index], email_address: emails[index] }]));
     verifyServer = createServer((request, response) => {
       if (request.method !== "POST" || request.url !== "/api/collaboration/verify") return response.writeHead(404).end();
       let body = "";
       request.on("data", (chunk) => { body += chunk; });
       request.on("end", () => {
-        const userId = tokenUsers.get(JSON.parse(body).token);
-        if (!userId) return response.writeHead(404).end();
+        const user = tokenUsers.get(JSON.parse(body).token);
+        if (!user) return response.writeHead(404).end();
         response.setHeader("content-type", "application/json");
-        response.end(JSON.stringify({ user_id: userId, capsule_id: capsuleId }));
+        response.end(JSON.stringify({ ...user, capsule_id: capsuleId }));
       });
     });
     const verifyPort = await listen(verifyServer);
@@ -223,6 +228,27 @@ test("Postgres-backed gateway merges concurrent edits to the same poster title",
     assert.match(persisted.rows[0].title, /collaborator/);
     assert.equal(persisted.rows[0].message, "Hello");
     assert.equal(persisted.rows[0].design.theme.font, "sans");
+
+    const second = await connect(port, "title-second-editor");
+    const third = await connect(port, "title-third-editor");
+    assert.equal(owner.sync.activity, true);
+    assert.equal(second.sync.activity, true);
+    const activities = on(owner.socket, "message", { signal: AbortSignal.timeout(5000) });
+    collaborator.socket.send(JSON.stringify({ type: "activity", action: "dragging", block: "title", userId: userIds[0], email: emails[0] }));
+    second.socket.send(JSON.stringify({ type: "activity", action: "typing", block: "title" }));
+    third.socket.send(JSON.stringify({ type: "activity", action: "dragging", block: "message" }));
+    const received = [];
+    for await (const [frame] of activities) {
+      received.push(JSON.parse(frame.toString()));
+      if (received.length === 3) break;
+    }
+    assert.deepEqual(received.sort((a, b) => a.userId - b.userId), [
+      { type: "activity", userId: Number(userIds[1]), email: emails[1], action: "dragging", block: "title" },
+      { type: "activity", userId: Number(userIds[2]), email: emails[2], action: "typing", block: "title" },
+      { type: "activity", userId: Number(userIds[3]), email: emails[3], action: "dragging", block: "message" }
+    ]);
+    const revision = await pool.query("SELECT revision FROM capsule_collaboration_documents WHERE capsule_id = $1", [capsuleId]);
+    assert.equal(Number(revision.rows[0].revision), 2);
   } finally {
     for (const socket of sockets) socket.terminate();
     await gateway?.close();

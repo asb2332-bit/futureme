@@ -10,14 +10,14 @@ class Api::CollaborationsController < ApplicationController
     user_id = Integer(payload["user_id"], exception: false)
     return head :not_found unless capsule_id && user_id
 
-    authorized = Capsule.transaction do
+    editor = Capsule.transaction do
       capsule = Capsule.lock.find_by(id: capsule_id)
       user = User.find_by(id: user_id)
-      capsule&.draft? && user && (capsule.user_id == user.id || capsule.capsule_editors.exists?(user_id: user.id))
+      user if capsule&.draft? && user && (capsule.user_id == user.id || capsule.capsule_editors.exists?(user_id: user.id))
     end
-    return head :not_found unless authorized
+    return head :not_found unless editor
 
-    render json: { user_id: user_id, capsule_id: capsule_id }
+    render json: { user_id: user_id, capsule_id: capsule_id, email_address: editor.email_address }
   rescue ActiveSupport::MessageVerifier::InvalidSignature
     head :not_found
   end

@@ -8,3 +8,4 @@ Rails.application.config.filter_parameters += [
 ]
 
 Rails.application.config.filter_parameters += [:code, :id_token, :access_token, :refresh_token]
+Rails.application.config.filter_parameters += [/\Abody\z/, "message_section.body"]

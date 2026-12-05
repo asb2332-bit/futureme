@@ -6,14 +6,15 @@
   <meta name="description" content="Write, design, and seal a digital time capsule for a future day.">
   <title>Create a capsule · FutureMe</title>
   <link rel="preload" href="/fonts/young-serif-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app.css">
-  <link rel="stylesheet" href="/auth.css">
-  <script src="/auth.js?v=frontend-port-1" defer></script>
+  <link rel="stylesheet" href="/app.css?v=personal-preview-1">
+  <link rel="stylesheet" href="/auth.css?v=sticky-nav-1">
+  <script src="/auth.js?v=sticky-nav-1" defer></script>
   <script src="/postal.js?v=frontend-port-1" defer></script>
   <script src="/drive-import.js" defer></script>
-  <script src="/create-poster.js?v=waveform-3" defer></script>
-  <script src="/create-collaboration.js?v=message-collaboration-2" defer></script>
-  <script src="/create.js?v=guided-editor-4" defer></script>
+  <script src="/create-poster.js?v=live-editor-labels-1" defer></script>
+  <script src="/create-collaboration.js?v=live-editor-labels-1" defer></script>
+  <script src="/capsule-messages.js?v=personal-preview-1" defer></script>
+  <script src="/create.js?v=personal-preview-1" defer></script>
   <script src="/recipient-preview.js" defer></script>
 </head>
 <body>
@@ -107,7 +108,7 @@
 
           <div class="collaboration-disclosure">
             <span aria-hidden="true">i</span>
-            <p>Invitations are sent when your draft has a title. Activity previews are visible only in this window.</p>
+            <p>Invitations are sent when your draft has a title.</p>
           </div>
 
           <div class="step-actions">
@@ -131,16 +132,26 @@
               <span class="msg" id="title-error" hidden></span>
             </label>
             <label class="fld" id="message-field" for="message-input">
-              <span class="field-label-row"><span>Message</span><span class="field-activity" id="message-activity" hidden></span></span>
-              <textarea id="message-input" aria-label="Message" rows="9" placeholder="Write to the person who will open this..."></textarea>
-              <span class="field-meta"><span>Hidden until the unlock date</span><span id="message-count">0 words</span></span>
-              <span class="msg" id="message-error" hidden></span>
+              <span class="field-label-row"><span id="public-message-label">Public message</span><span class="field-activity" id="message-activity" hidden></span></span>
+              <textarea id="message-input" rows="6" placeholder="Write a message together…" aria-labelledby="public-message-label"></textarea>
+              <span class="field-meta"><span>Synced with everyone on this capsule</span><span id="message-count">0 words</span></span>
             </label>
+            <section class="message-sections" aria-label="Your private message section">
+              <label class="fld" for="personal-message">
+                <span>Private message</span>
+                <textarea id="personal-message" rows="6" maxlength="10000" placeholder="Write your own message…" aria-describedby="personal-message-visibility"></textarea>
+              </label>
+              <div class="message-section-actions">
+                <button type="button" class="btn quiet sm" id="share-personal-message" disabled>Show to collaborators</button>
+                <span id="personal-message-visibility" role="status">Private while you edit</span>
+              </div>
+              <p class="msg" id="personal-message-error" role="alert" hidden></p>
+            </section>
           </div>
 
           <div class="privacy-note">
             <span aria-hidden="true">✦</span>
-            <p><strong>Only the title is visible while sealed.</strong> Your message and everything you add next stay private.</p>
+            <p>Personal messages, including sections hidden from collaborators, are included when the capsule opens.</p>
           </div>
 
           <div class="step-actions end">
@@ -255,7 +266,7 @@
               <h3 id="email-heading">Send it to someone</h3>
 
             </div>
-            <p class="recipient-help" id="recipient-help">Recipients receive an email when you seal the capsule and another when it unlocks.</p>
+            <p class="recipient-help" id="recipient-help">Recipients receive an email when you seal the capsule, a reminder before it opens, and a notice when it unlocks. The owner and accepted collaborators receive these updates too.</p>
             <div class="recipient-composer">
               <label class="fld recipient-field" for="recipient-email">Recipient email
                 <span class="recipient-entry">
@@ -296,14 +307,26 @@
         </section>
       </section>
 
-      <aside class="preview-column" aria-label="Live capsule preview">
+      <aside class="preview-column" aria-label="Capsule sidebar">
+        <section class="message-sections sidebar-messages" id="shared-message-sections" aria-labelledby="shared-messages-heading" hidden>
+          <h3 id="shared-messages-heading">Shared by collaborators</h3>
+          <div id="shared-message-list" class="message-section-list" role="region" aria-label="Shared messages" tabindex="0"></div>
+        </section>
         <div class="preview-heading">
-          <div><p class="eyebrow">Live preview</p><h2>Your poster</h2></div>
-          <span class="preview-status"><span aria-hidden="true"></span> Sealed contents</span>
+          <div><p class="eyebrow">Live preview</p><h2 id="preview-title">Your poster</h2></div>
+          <div class="preview-mode" role="group" aria-label="Preview">
+            <button type="button" class="btn quiet sm" data-preview-mode="shared" aria-pressed="true" aria-controls="stage">Shared poster</button>
+            <button type="button" class="btn quiet sm" data-preview-mode="personal" aria-pressed="false" aria-controls="personal-preview-stage">My message</button>
+          </div>
         </div>
         <div class="stage" id="stage">
           <div id="poster-preview" class="poster-preview" aria-label="Capsule poster canvas" tabindex="0"></div>
           <p class="hint"><strong>Design step:</strong> drag to move · double-click text to edit · Delete removes a selected extra · drop media</p>
+        </div>
+        <div class="stage" id="personal-preview-stage" hidden>
+          <div class="poster personal-message-preview" id="personal-message-preview" role="region" aria-label="Your message preview" tabindex="0">
+            <p id="personal-preview-copy">Your private message will appear here.</p>
+          </div>
         </div>
         <div class="editor-actions">
           <form id="delete-edit-form" method="post" hidden>

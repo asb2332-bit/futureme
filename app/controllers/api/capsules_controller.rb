@@ -57,15 +57,14 @@ class Api::CapsulesController < ApplicationController
     @capsule.video.attach(video_signed_ids) if video_signed_ids.any?
     Array(emails).each { |email| @capsule.recipients.build(email: email) }
 
-    if @capsule.save
-      deliver_recipient_notifications(@capsule) unless @capsule.draft?
-      unless @capsule.draft?
-        begin
-          CapsuleMailer.sealed(@capsule).deliver_now!
-        rescue StandardError => error
-          Rails.logger.error("Capsule confirmation email failed for capsule #{@capsule.id}: #{error.class}")
-        end
-      end
+    saved = Capsule.transaction do
+      next false unless @capsule.save
+
+      CapsuleNotifications.add_participants(@capsule) unless @capsule.draft?
+      true
+    end
+    if saved
+      CapsuleNotifications.deliver_pending(@capsule.notification_recipients) unless @capsule.draft?
       capsule_data = capsule_json(@capsule)
       capsule_url = api_capsule_url(@capsule)
 
@@ -144,7 +143,7 @@ class Api::CapsulesController < ApplicationController
       update_capsule
       raise ActiveRecord::Rollback unless response.successful?
     end
-    deliver_recipient_notifications(@capsule) if response.successful? && !@capsule.draft?
+    CapsuleNotifications.deliver_pending(@capsule.notification_recipients) if response.successful? && !@capsule.draft?
   end
 
   private def update_capsule
@@ -188,6 +187,7 @@ class Api::CapsulesController < ApplicationController
         existing = @capsule.recipients.pluck(:email)
         @capsule.recipients.create!((emails - existing).map { |email| { email: email } })
       end
+      CapsuleNotifications.add_participants(@capsule) unless @capsule.draft?
       render json: capsule_json(@capsule.reload, include_message: true)
     else
       render json: { errors: @capsule.errors.to_hash(full_messages: true) }, status: :unprocessable_entity
@@ -250,14 +250,6 @@ class Api::CapsulesController < ApplicationController
     emails
   end
 
-  def deliver_recipient_notifications(capsule)
-    capsule.recipients.find_each do |recipient|
-      recipient.deliver_pending!
-    rescue StandardError => error
-      Rails.logger.error("Recipient notification failed for recipient #{recipient.id}: #{error.class}")
-    end
-  end
-
   def signed_ids(data, name)
     Array(data.delete("#{name}_signed_ids")) + Array(data.delete("#{name}_signed_id"))
   end
@@ -300,6 +292,10 @@ class Api::CapsulesController < ApplicationController
       design: design
     }
     data[:media_attachments] = media_manifest(capsule) if include_message
+    if include_message && !capsule.draft? && unlocked
+      data[:message_sections] = capsule.editor_message_sections.includes(:user).order(:id)
+        .select { |section| section.body.present? }.map(&:contribution)
+    end
     data
   end
 

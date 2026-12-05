@@ -42,7 +42,7 @@ function selectionOffsets(element) {
   return { start: offset(selection.anchorNode, selection.anchorOffset), end: offset(selection.focusNode, selection.focusOffset) };
 }
 
-function PosterIsland({ poster, previewEditor, messageText, selectedBlockId, mediaUrls = {}, onSelect, onBlockChange, onTextChange, onTextCompositionStart, onTextCompositionEnd, onInteractionStart, onInteractionEnd, onMediaMetadata }) {
+function PosterIsland({ poster, activeEditors = [], messageText, selectedBlockId, mediaUrls = {}, onSelect, onBlockChange, onTextChange, onTextCompositionStart, onTextCompositionEnd, onInteractionStart, onInteractionEnd, onMediaMetadata }) {
   const canvasRef = useRef(null);
   const interactionRef = useRef(null);
   const composingBlocksRef = useRef(new Map());
@@ -62,7 +62,7 @@ function PosterIsland({ poster, previewEditor, messageText, selectedBlockId, med
       clearTimeout(interaction.timer);
       interaction.timer = null;
       if (!interaction.patch) return;
-      callbacksRef.current.onBlockChange(interaction.id, interaction.patch);
+      callbacksRef.current.onBlockChange(interaction.id, interaction.patch, interaction.mode);
       interaction.patch = null;
       interaction.lastSent = performance.now();
     };
@@ -177,10 +177,17 @@ function PosterIsland({ poster, previewEditor, messageText, selectedBlockId, med
       <div key={id} className={`poster-block pb icon${selectedBlockId === id ? " selected" : ""}`} aria-label="Icon" style={blockStyle(block)} onPointerDown={event => start(event, id, block)}>
         {poster.theme.icon ?? "⏳"}{selectedBlockId === id && handles(id, block)}
       </div> : ["title", "message", "text"].includes(block.kind) ? textBlock(id, block.kind === "title" ? poster.title : block.kind === "message" ? messageText : block.text, block) : mediaBlock(id, block))}
-    {previewEditor && poster.blocks.message.visible !== false && <div aria-hidden="true" className="remote-selection-frame" style={{ ...blockStyle(poster.blocks.message), "--remote-color": previewEditor.color, zIndex: 100001 }}>
-      <span className="remote-selection-label">{previewEditor.email} · preview</span>
-      <span className="remote-cursor"><span className="remote-cursor-pointer">➤</span><span className="remote-cursor-label">{previewEditor.email}</span></span>
-    </div>}
+    {blocks.map(([id, block]) => {
+      const editors = activeEditors.filter(editor => editor.block === id);
+      if (!editors.length) return null;
+      return <div key={`activity-${id}`} aria-hidden="true" className={`remote-selection-frame${block.y < 12 ? " labels-inside" : ""}`} style={{ ...blockStyle(block), "--remote-color": editors[0].color, zIndex: 100001 }}>
+        <div className="remote-selection-labels">
+          {editors.map(editor => <span key={editor.userId} className="remote-selection-label" style={{ "--remote-color": editor.color }}>
+            {editor.email} · {editor.action}
+          </span>)}
+        </div>
+      </div>;
+    })}
   </div>;
 }
 
