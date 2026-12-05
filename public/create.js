@@ -35,9 +35,9 @@ let mediaManifest = [];
 let legacyDesign = null;
 let collaboratorList = [];
 let accountEmail = "";
+let ownerEmail = "";
 let currentStep = editingCapsuleId ? "write" : "collaborate";
 const collaboratorColors = ["#6f56a5", "#167f78", "#b85c2b"];
-const activeEditorColors = ["#2555a2", ...collaboratorColors];
 const remoteActivity = new Map();
 const activityTimeout = 2000;
 const defaultMediaBlock = { x: 12, y: 48, width: 35, height: 25 };
@@ -117,6 +117,7 @@ function renderPoster() {
     button.setAttribute("aria-pressed", String(button.dataset.swatch === presetName));
     button.disabled = presetInput.disabled;
   });
+  const activeEditors = Array.from(remoteActivity.values());
   const layers = Object.entries(value.blocks).filter(([id, block]) => block.visible !== false && !value.deleted[id]);
   $("#layers").replaceChildren(...layers.map(([id, block]) => {
     const row = document.createElement("li");
@@ -127,6 +128,9 @@ function renderPoster() {
     const detail = document.createElement("small");
     detail.textContent = ["title", "icon"].includes(id) ? "Envelope" : "Sealed";
     button.append(detail);
+    for (const editor of activeEditors.filter(editor => editor.block === id)) {
+      button.append(activityLabel(editor, "remote-layer-activity"));
+    }
     button.addEventListener("click", () => { selectedBlockId = id; renderPoster(); });
     row.append(button);
     return row;
@@ -138,7 +142,7 @@ function renderPoster() {
   $("#poster-icon").value = value.theme.icon ?? "⏳";
   window.PosterIsland.render(posterPreview, {
     poster: value, messageText, selectedBlockId, mediaUrls: mediaUrls(),
-    activeEditors: Array.from(remoteActivity.values()),
+    activeEditors,
     onSelect: (id) => { selectedBlockId = id; renderPoster(); },
     onBlockChange: updateBlock,
     onTextChange: updateText,
@@ -685,9 +689,19 @@ async function cancelSealSchedule() {
   renderSealSchedule();
 }
 
-function colorFor(item) {
-  const slot = item.id ? item.id - 1 : collaboratorList.indexOf(item);
-  return collaboratorColors[Math.max(0, slot) % collaboratorColors.length];
+function colorFor(email) {
+  const key = email.trim().toLowerCase();
+  if (!key || key === (owner ? accountEmail : ownerEmail).toLowerCase()) return "var(--blue)";
+  let hash = 0;
+  for (const character of key) hash = (Math.imul(hash, 31) + character.codePointAt(0)) >>> 0;
+  return collaboratorColors[hash % collaboratorColors.length];
+}
+function activityLabel(editor, className) {
+  const label = document.createElement("span");
+  label.className = className;
+  label.style.setProperty("--remote-color", editor.color);
+  label.textContent = `${editor.email} · ${editor.action}`;
+  return label;
 }
 function initials(email) {
   const parts = email.split("@")[0].split(/[._-]+/).filter(Boolean);
@@ -708,15 +722,14 @@ function showRemoteActivity(activity) {
     renderActivity();
     renderPoster();
   }, activityTimeout);
-  remoteActivity.set(activity.userId, { ...activity, timer, color: activeEditorColors[activity.userId % activeEditorColors.length] });
+  remoteActivity.set(activity.userId, { ...activity, timer, color: colorFor(activity.email) });
   if (previous?.action === activity.action && previous?.block === activity.block) return;
   renderActivity();
   renderPoster();
 }
 
 function renderActivity() {
-  const self = collaboratorList.find(item => item.email === accountEmail);
-  const color = owner || !self ? "var(--blue)" : colorFor(self);
+  const color = colorFor(accountEmail);
   const active = Array.from(remoteActivity.values());
   $("#owner-avatar").textContent = initials(accountEmail);
   $("#owner-avatar").style.setProperty("--collaborator-color", color);
@@ -726,12 +739,15 @@ function renderActivity() {
   $("#presence-avatars").setAttribute("aria-label", active.length ? `Editing with ${active.map(editor => editor.email).join(", ")}` : "Your account");
   $("#presence-count").textContent = active.length ? `${active.length} ${active.length === 1 ? "collaborator" : "collaborators"} editing` : "Your editing session";
   $("#presence-activity").textContent = active.map(editor => `${editor.email} · ${editor.action}`).join(" | ");
-  const writing = active.filter(editor => editor.action === "typing" && editor.block === "message");
-  $("#message-field").classList.toggle("remote-active", writing.length > 0);
-  $("#message-activity").hidden = writing.length === 0;
-  if (writing.length) {
-    $("#message-field").style.setProperty("--remote-color", writing[0].color);
-    $("#message-activity").textContent = writing.map(editor => editor.email).join(", ");
+  for (const id of ["title", "message"]) {
+    const writers = active.filter(editor => editor.action === "typing" && editor.block === id);
+    const field = $(`#${id}-field`);
+    const badges = $(`#${id}-activity`);
+    field.classList.toggle("remote-active", writers.length > 0);
+    badges.hidden = writers.length === 0;
+    badges.replaceChildren(...writers.map(editor => activityLabel(editor, "field-activity")));
+    if (writers.length) field.style.setProperty("--remote-color", writers[0].color);
+    else field.style.removeProperty("--remote-color");
   }
 }
 
@@ -748,7 +764,7 @@ function renderCollaborators(items) {
     identity.append(name, detail);
     const status = document.createElement("span"); status.className = "member-status";
     status.textContent = collaborator.id ? (collaborator.accepted ? "Accepted" : "Invited") : "Queued";
-    row.append(avatar(collaborator.email, colorFor(collaborator)), identity, status);
+    row.append(avatar(collaborator.email, colorFor(collaborator.email)), identity, status);
     if (owner) {
       const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "Remove"; remove.setAttribute("aria-label", `Remove collaborator ${collaborator.email}`);
       remove.className = "collaborator-remove";
@@ -795,6 +811,7 @@ async function loadCapsule() {
   const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}?editing=true`, { cache: "no-store" });
   if (!response.ok) { location.replace(`/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`); return; }
   const capsule = await response.json();
+  ownerEmail = capsule.owner_email || "";
   owner = Boolean(capsule.owner); draft = Boolean(capsule.draft); capsuleVersion = capsule.lock_version; sealAt = capsule.seal_at || null;
   titleText = capsule.title || ""; messageText = capsule.message || ""; titleInput.value = titleText; messageInput.value = messageText;
   setUnlockAt(capsule.unlock_at);

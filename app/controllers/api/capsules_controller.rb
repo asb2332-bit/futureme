@@ -82,6 +82,7 @@ class Api::CapsulesController < ApplicationController
     capsule_data = capsule_json(@capsule, include_message: editing || @capsule.unlocked?)
     capsule_data[:owner] = @capsule.user_id == current_user.id
     if editing
+      capsule_data[:owner_email] = @capsule.user&.email_address
       capsule_data[:collaborators] = @capsule.capsule_invitations.map { |invitation| { id: invitation.id, email: invitation.email, accepted: invitation.accepted_at.present? } }
     end
     if editing && @capsule.user_id == current_user.id

@@ -238,7 +238,8 @@ a { color: inherit; }
 .form-stack .fld > input, .form-stack .fld > textarea { margin-top: 2px; padding: 12px 13px; border-width: 1.5px; }
 .form-stack .fld > input { font-family: var(--f-display); font-size: 19px; }
 .field-label-row { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 10px; }
-.field-activity { overflow: hidden; max-width: 70%; padding: 3px 7px; border-left: 3px solid var(--remote-color, #6f56a5); background: color-mix(in srgb, var(--remote-color, #6f56a5) 10%, white); color: var(--ink); font-family: var(--f-type); font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.field-activity-list { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0; max-width: 70%; }
+.field-activity { overflow: hidden; max-width: 100%; padding: 3px 7px; border-left: 3px solid var(--remote-color, #6f56a5); background: color-mix(in srgb, var(--remote-color, #6f56a5) 10%, white); color: var(--ink); font-family: var(--f-type); font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .message-sections, .message-section-list { display: grid; gap: 10px; }
 .message-sections[hidden] { display: none; }
 .message-section-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--muted); font-size: 13px; }
