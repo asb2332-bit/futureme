@@ -22,8 +22,15 @@ class ApplicationController < ActionController::Base
 
   def sign_in(user)
     shared_token = session[:shared_capsule_token]
+    collaborator_token = session[:collaborator_invitation_token]
     reset_session
     session[:user_id] = user.id
-    shared_token.present? && CapsuleRecipient.find_signed(shared_token, purpose: :capsule_share) ? capsule_invitation_link_path(shared_token) : root_path
+    if collaborator_token.present? && CapsuleInvitation.find_signed(collaborator_token, purpose: :collaborator_invitation)
+      collaborator_invitation_path(collaborator_token)
+    elsif shared_token.present? && CapsuleRecipient.find_signed(shared_token, purpose: :capsule_share)
+      capsule_invitation_link_path(shared_token)
+    else
+      root_path
+    end
   end
 end

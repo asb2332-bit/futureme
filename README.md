@@ -36,7 +36,7 @@ FutureMe is a digital time-capsule app. Signed-in users create a private poster 
 ## Requirements
 
 - Ruby 3.3.8 and Bundler
-- Node.js 18+ and npm
+- Node.js 22+ and npm
 - Docker Desktop (for PostgreSQL)
 
 ## Run locally
@@ -49,10 +49,49 @@ bundle install
 npm ci
 npm run build
 bin/rails db:prepare
-bin/rails server
 ```
 
-Open <http://localhost:3000>.
+Then keep these services running in separate terminals:
+
+```sh
+# Terminal 1 — Rails app
+bin/rails server
+
+# Terminal 2 — required for live collaborator editing
+npm run collaboration
+
+# Terminal 3 — required to seal capsules after their five-minute countdown
+bin/rails runner "DueCapsuleSealer.run"
+
+# Terminal 4 — required for recipient unlock notifications
+bin/notify-recipients
+```
+
+Open <http://localhost:3000>. The collaboration gateway listens on `127.0.0.1:3001` by default and uses the same PostgreSQL defaults as `config/database.yml` (`POSTGRES_PORT=5433`). Without Terminal 2, the app still loads saved capsules but collaborators cannot live-sync edits. The seal worker checks due capsules every 15 seconds.
+
+In development, outgoing email is written to `tmp/mails` unless SMTP is configured below.
+
+### Collaboration gateway
+
+The Yjs gateway is a separate, single-instance process. Rails verifies its short-lived collaboration tokens. Connect local WebSocket clients to `ws://127.0.0.1:3001/collaboration` (production is reverse-proxied at `/collaboration`); the first frame must be the documented `auth` JSON frame. Tokens are sent only in that frame, never in the WebSocket URL.
+
+### Automatic sealing
+
+Production must run `bin/rails runner "DueCapsuleSealer.run"` as one worker process.
+
+Production requires a reverse proxy that terminates TLS and forwards to loopback, plus these settings:
+
+```dotenv
+NODE_ENV=production
+COLLABORATION_ORIGIN=https://your-futureme-domain.example
+COLLABORATION_BIND_HOST=127.0.0.1
+DATABASE_URL=postgres://...
+COLLABORATION_VERIFY_URL=http://127.0.0.1:3000/api/collaboration/verify
+```
+
+`COLLABORATION_VERIFY_URL` must be exactly the Rails verification path with no query string or credentials. In a container deployment where Rails is not loopback, set `COLLABORATION_VERIFY_ORIGIN` to that private Rails origin so the gateway will not send tokens to an untrusted host.
+
+The gateway refuses to start in production without an allowed origin or if configured to bind publicly. Limits can be tightened with `COLLABORATION_MAX_UPDATE_BYTES`, `COLLABORATION_MAX_STATE_BYTES`, `COLLABORATION_MAX_MESSAGE_BYTES`, `COLLABORATION_MAX_UPDATES_PER_WINDOW`, and `COLLABORATION_RATE_WINDOW_MS`.
 
 Stop the local database when finished:
 
@@ -82,12 +121,6 @@ FUTUREME_SMTP_HOST=smtp.example.com
 FUTUREME_SMTP_PORT=587
 FUTUREME_SMTP_USER=your-smtp-username
 FUTUREME_SMTP_PASSWORD=your-smtp-password
-```
-
-Recipient unlock notifications need a scheduled job. In local development, run this in a second terminal:
-
-```sh
-bin/notify-recipients
 ```
 
 In production, schedule `bin/rails capsules:notify_recipients` regularly. The job sends pending seal notices and unlock notices.

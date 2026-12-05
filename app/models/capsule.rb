@@ -10,11 +10,16 @@ class Capsule < ApplicationRecord
 
   belongs_to :user, optional: true
   has_many :recipients, class_name: "CapsuleRecipient", dependent: :destroy
+  has_many :capsule_invitations, dependent: :destroy
+  has_many :capsule_editors, dependent: :destroy
+  has_many :capsule_editor_leases, dependent: :delete_all
+  has_one :collaboration_document, class_name: "CapsuleCollaborationDocument", dependent: :destroy
   has_many_attached :images
   has_many_attached :audio
   has_many_attached :video
-  validates :title, presence: true
-  validates :message, :unlock_at, presence: true, unless: :draft?
+  validates :title, presence: true, unless: :existing_collaboration_draft?
+  validates :unlock_at, presence: true, unless: :draft?
+  validate :message_or_text_block_is_present, unless: :draft?
   validate :unlock_at_is_in_the_future, if: -> { !draft? && (new_record? || draft_changed?) }
   validate :images_are_valid
   validate :audio_is_valid
@@ -32,6 +37,16 @@ class Capsule < ApplicationRecord
   end
 
   private
+
+  def existing_collaboration_draft?
+    draft? && persisted? && collaboration_document.present?
+  end
+
+  def message_or_text_block_is_present
+    return if message.present? || Array(design["sealed_blocks"]).any? { |block| block.is_a?(Hash) && block["text"].present? }
+
+    errors.add(:message, "can't be blank")
+  end
 
   def unlock_at_is_in_the_future
     errors.add(:unlock_at, "must be in the future") if unlock_at.present? && unlock_at <= Time.current

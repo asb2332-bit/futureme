@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capsule unavailable · FutureMe</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="auth-card">
+      <p class="eyebrow">FutureMe</p>
+      <h1 id="heading">This capsule is unavailable.</h1>
+      <p id="message">You no longer have access to this capsule.</p>
+      <a class="btn primary" href="/index.html">Back to my capsules</a>
+    </section>
+  </main>
+  <script>
+    if (new URLSearchParams(location.search).get("reason") === "deleted") {
+      document.querySelector("#heading").textContent = "This capsule was deleted.";
+      document.querySelector("#message").textContent = "The owner deleted this capsule. Any changes that had not finished saving could not be recovered.";
+    } else {
+      document.querySelector("#heading").textContent = "Your access was revoked.";
+      document.querySelector("#message").textContent = "The owner removed your access to this capsule.";
+    }
+  </script>
+</body>
+</html>

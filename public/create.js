@@ -1,595 +1,702 @@
-const formErrors = document.querySelector("#form-errors");
-const unlockAtInput = document.querySelector("#unlock-at");
-const presetInput = document.querySelector("#theme-preset");
-const backgroundInput = document.querySelector("#background-color");
-const accentInput = document.querySelector("#accent-color");
-const fontInput = document.querySelector("#poster-font");
-const titleInput = document.querySelector("#title-input");
-const messageInput = document.querySelector("#message-input");
-const remoteImageUrlInput = document.querySelector("#remote-image-url");
-const imageInput = document.querySelector("#capsule-images");
-const audioInput = document.querySelector("#capsule-audio");
-const videoInput = document.querySelector("#capsule-video");
-const addMessageButton = document.querySelector("#add-message-block");
-const makeTitleBlockButton = document.querySelector("#make-title-block");
-const restoreTitleBlockButton = document.querySelector("#restore-title-block");
-const sealButton = document.querySelector("#seal-capsule");
-const savingOverlay = document.querySelector("#saving-overlay");
-const editingCapsuleId = new URLSearchParams(location.search).get("id");
-const posterPreview = document.querySelector("#poster-preview");
+const $ = (selector) => document.querySelector(selector);
+const formErrors = $("#form-errors");
+const unlockAtInput = $("#unlock-at");
+const unlockDateInput = $("#unlock-date");
+const unlockTimeInput = $("#unlock-time");
+const presetInput = $("#theme-preset");
+const backgroundInput = $("#background-color");
+const accentInput = $("#accent-color");
+const fontInput = $("#poster-font");
+const titleInput = $("#title-input");
+const messageInput = $("#message-input");
+const remoteImageUrlInput = $("#remote-image-url");
+const imageInput = $("#capsule-images");
+const audioInput = $("#capsule-audio");
+const videoInput = $("#capsule-video");
+const posterPreview = $("#poster-preview");
+const sealButton = $("#seal-capsule");
+const cancelSealButton = $("#cancel-seal-schedule");
+const sealScheduleStatus = $("#seal-schedule-status");
+const sealNotice = $("#seal-notice");
+const sealNoticeMessage = $("#seal-notice-message");
+const savingOverlay = $("#saving-overlay");
+let editingCapsuleId = new URLSearchParams(location.search).get("id");
+let capsuleVersion;
+let owner = true;
+let draft = true;
+let saving = false;
 let selectedBlockId = "message";
 let titleText = "";
 let messageText = "";
-let imageSignedIds = [];
-const imagePreviewUrls = {};
-let imageFiles = [];
-let audioFiles = [];
-let videoFiles = [];
-let existingMediaSize = 0;
-let existingImages = [];
-let existingAudio = [];
-let existingVideo = [];
-let removedAttachmentIds = [];
-let audioPreviewUrls = [];
-let videoPreviewUrls = [];
-const undoHistory = [];
-let capsuleVersion;
-let canManageEditors = !editingCapsuleId;
-let deleteTokenReady = false;
-let savedDocuments = [];
-const maxCapsuleSize = 2 * 1024 * 1024;
+let collaboration;
+let collaborationStatus = editingCapsuleId ? "connecting" : "starting";
+let mediaManifest = [];
+let legacyDesign = null;
+let collaboratorList = [];
+const defaultMediaBlock = { x: 12, y: 48, width: 35, height: 25 };
+let manifestRefreshTimer;
+let draftCreationPromise;
+let draftCreationTimer;
+let deliverySaveTimer;
+let deliverySaveInFlight = false;
+let deliverySavePromise;
+let deliveryDirty = false;
+let deliveryUnsaved = false;
+let noticedSealAt;
+let collaboratorInvitationPromise;
+let mediaUploads = 0;
+let leavingForSeal = false;
+let sealAt = null;
+let sealScheduleTimer;
+const draftIdempotencyKey = crypto.randomUUID();
+const queuedText = new Map();
+const posterCompositions = new Map();
+const composingInputs = new Set();
+const deferredInputSync = new Map();
 
+const defaults = {
+  theme: { background_color: "#E3E7DF", accent_color: "#202923", font: "sans" },
+  blocks: {
+    title: { kind: "title", x: 8, y: 10, width: 72, height: 16, rotation: 0, visible: true, z: 1 },
+    message: { kind: "message", x: 8, y: 36, width: 84, height: 38, rotation: 0, visible: true, z: 2 }
+  },
+  deleted: {}
+};
 const themePresets = {
   sage: { background_color: "#E3E7DF", accent_color: "#202923" },
   sunset: { background_color: "#FFD0B5", accent_color: "#6F2540" },
   night: { background_color: "#202923", accent_color: "#F5E8C8" }
 };
 
-const design = {
-  theme: { background_color: "#E3E7DF", accent_color: "#202923", font: "sans" },
-  title_block: { x: 8, y: 10, width: 72, height: 16, rotation: 0 },
-  message_block: { x: 8, y: 36, width: 84, height: 38, rotation: 0 },
-  audio_block: null,
-  video_block: null,
-  hidden_blocks: [],
-  sealed_blocks: []
-};
-
-function blockFor(id) {
-  if (id === "title") return design.title_block;
-  if (id === "message") return design.message_block;
-  if (id === "audio") return design.audio_block;
-  if (id === "video") return design.video_block;
-  return design.sealed_blocks.find((block) => block.id === id);
+function uuid() { return crypto.randomUUID(); }
+function poster() {
+  if (!collaboration?.synced) return legacyPoster();
+  const root = collaboration.poster;
+  const blocks = {};
+  root.get("blocks")?.forEach((block, id) => {
+    const value = {};
+    block.forEach((field, key) => { value[key] = field instanceof window.CapsuleCollaboration.Y.Text ? field.toString() : field; });
+    blocks[id] = value;
+  });
+  const theme = { ...defaults.theme };
+  root.get("theme")?.forEach((value, key) => { theme[key] = value; });
+  const deleted = {};
+  root.get("deleted")?.forEach((value, id) => { deleted[id] = value; });
+  return { schema: root.get("schema"), title: root.get("title")?.toString() || "", theme, blocks, deleted };
 }
-
-function selectBlock(id) {
-  if (!blockFor(id)) return;
+function legacyPoster() {
+  if (!legacyDesign) return { ...defaults, title: titleText, blocks: structuredClone(defaults.blocks), theme: { ...defaults.theme }, deleted: {} };
+  const blocks = structuredClone(defaults.blocks);
+  blocks.title = { ...blocks.title, ...(legacyDesign.title_block || {}), visible: !(legacyDesign.hidden_blocks || []).includes("title") };
+  blocks.message = { ...blocks.message, ...(legacyDesign.message_block || {}), visible: !(legacyDesign.hidden_blocks || []).includes("message") };
+  (legacyDesign.sealed_blocks || []).forEach((block, index) => {
+    const kind = block.media_type || (block.image_url || Number.isInteger(block.image_index) ? "image" : "text");
+    blocks[block.id || `legacy-${index}`] = { ...block, kind, visible: true, z: index + 3, attachment_id: block.attachment_id };
+  });
+  return { schema: 2, title: titleText, theme: { ...defaults.theme, ...(legacyDesign.theme || {}) }, blocks, deleted: {} };
+}
+function mediaUrls() { return Object.fromEntries(mediaManifest.map((item) => [item.id, item.url])); }
+function renderPoster() {
+  const value = poster();
+  window.PosterIsland.render(posterPreview, {
+    poster: value, messageText, selectedBlockId, mediaUrls: mediaUrls(),
+    onSelect: (id) => { selectedBlockId = id; renderPoster(); },
+    onBlockChange: updateBlock,
+    onTextChange: updateText,
+    onTextCompositionStart: beginPosterTextComposition,
+    onTextCompositionEnd: finishPosterTextComposition,
+    onInteractionStart: () => collaboration?.stopCapturing(),
+    onInteractionEnd: () => collaboration?.stopCapturing(),
+    onMediaMetadata: updateMediaMetadata
+  });
+  updateStepAvailability();
+}
+function inputFor(id) { return id === "title" ? titleInput : id === "message" ? messageInput : null; }
+function reconcileInput(id, value, position) {
+  const input = inputFor(id);
+  if (!input) return;
+  if (composingInputs.has(id)) { deferredInputSync.set(id, { value, position }); return; }
+  const active = document.activeElement === input;
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  input.value = value;
+  if (!active) return;
+  const nextStart = Number.isInteger(position?.start) ? position.start : start;
+  const nextEnd = Number.isInteger(position?.end) ? position.end : end;
+  input.setSelectionRange(Math.min(nextStart, value.length), Math.min(nextEnd, value.length));
+}
+function syncInputs(position) {
+  const value = poster();
+  titleText = value.title;
+  if (collaboration?.synced) messageText = collaboration.message.toString();
+  reconcileInput("title", titleText, position?.id === "title" ? position : null);
+  reconcileInput("message", messageText, position?.id === "message" ? position : null);
+  backgroundInput.value = value.theme.background_color;
+  accentInput.value = value.theme.accent_color;
+  fontInput.value = value.theme.font;
+}
+function reconcileAfterComposition(id) {
+  const pending = deferredInputSync.get(id);
+  deferredInputSync.delete(id);
+  const value = id === "title" ? poster().title : messageText;
+  reconcileInput(id, value, pending?.position);
+}
+function transact(change, trackUndo = true) {
+  if (!collaboration?.synced) { formErrors.textContent = "Poster collaboration is still connecting. Please wait."; return false; }
+  formErrors.textContent = "";
+  return collaboration.transact(change, trackUndo);
+}
+function updateBlock(id, changes) {
+  const block = collaboration?.poster.get("blocks")?.get(id);
+  if (!block) return;
+  transact(() => Object.entries(changes).forEach(([key, value]) => block.set(key, value)));
+  renderPoster();
+}
+function updateText(id, text) {
+  if (id === "title") { titleText = text; titleInput.value = text; }
+  if (id === "message") { messageText = text; messageInput.value = text; }
+  if (collaboration?.synced) collaboration.setText(id, text);
+  else queuedText.set(id, text);
+  renderPoster();
+}
+function beginPosterTextComposition(id, selection) {
+  const composition = collaboration?.beginTextComposition(id, selection.start, selection.end);
+  if (composition) posterCompositions.set(id, composition);
+}
+function finishPosterTextComposition(id, value) {
+  const composition = posterCompositions.get(id);
+  posterCompositions.delete(id);
+  if (composition) collaboration.finishTextComposition(composition, value);
+  else updateText(id, value);
+  renderPoster();
+}
+function updateTheme(key, value) {
+  const theme = collaboration?.poster.get("theme");
+  if (!theme) return;
+  transact(() => theme.set(key, value));
+  renderPoster();
+}
+function updateMediaMetadata(id, { aspectRatio }) {
+  const block = poster().blocks[id];
+  if (!block || block.aspect_ratio || !Number.isFinite(aspectRatio) || aspectRatio <= 0) return;
+  updateBlock(id, { aspect_ratio: aspectRatio });
+}
+function addBlock(block) {
+  const id = uuid();
+  transact(() => {
+    const value = new window.CapsuleCollaboration.Y.Map();
+    Object.entries({ visible: true, z: Math.max(0, ...Object.values(poster().blocks).map((item) => item.z || 0)) + 1, rotation: 0, ...block }).forEach(([key, field]) => {
+      if (key === "text") {
+        const text = new window.CapsuleCollaboration.Y.Text();
+        text.insert(0, field);
+        value.set(key, text);
+      } else value.set(key, field);
+    });
+    collaboration.poster.get("blocks").set(id, value);
+  }, false);
   selectedBlockId = id;
   renderPoster();
 }
-
-function updateBlock(id, changes, mode) {
-  const block = blockFor(id);
+function deleteSelectedBlock() {
+  const id = selectedBlockId;
+  const block = poster().blocks[id];
   if (!block) return;
-  Object.assign(block, changes);
+  const remove = async () => {
+    const referencedIds = block.attachment_id ? Object.entries(poster().blocks).filter(([, item]) => item.attachment_id === block.attachment_id).map(([blockId]) => blockId) : [id];
+    if (block.attachment_id) {
+      if (!confirm("Delete this upload permanently and remove every poster reference? It cannot be recovered.")) return;
+      const session = await window.futuremeSession;
+      const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/media/${encodeURIComponent(block.attachment_id)}`, { method: "DELETE", headers: { "X-CSRF-Token": session.csrf_token } });
+      if (!response.ok) throw new Error("Couldn’t delete the upload.");
+      mediaManifest = mediaManifest.filter((item) => item.id !== block.attachment_id);
+    }
+    const blocks = collaboration?.poster.get("blocks");
+    const deleted = collaboration?.poster.get("deleted");
+    if (id === "title" || id === "message") transact(() => blocks.get(id).set("visible", false));
+    else transact(() => referencedIds.forEach((blockId) => { blocks.get(blockId).set("visible", false); deleted.set(blockId, true); }), false);
+    selectedBlockId = "message";
+    renderPoster();
+    renderMediaManifest();
+  };
+  remove().catch((error) => { formErrors.textContent = error.message; });
+}
+function addTextBlock() { addBlock({ kind: "text", text: "New text", x: 12, y: 78, width: 50, height: 12 }); }
+function restoreTitleBlock() { updateBlock("title", { visible: true }); selectedBlockId = "title"; }
+function makeSelectedTextTitle() {
+  const block = poster().blocks[selectedBlockId];
+  if (!block || block.kind !== "text") { formErrors.textContent = "Select a text block to make it the title."; return; }
+  collaboration.setText("title", block.text);
+  updateBlock("title", { x: block.x, y: block.y, width: block.width, height: block.height, rotation: block.rotation, visible: true });
+  transact(() => { collaboration.poster.get("blocks").get(selectedBlockId).set("visible", false); collaboration.poster.get("deleted").set(selectedBlockId, true); }, false);
+  selectedBlockId = "title";
   renderPoster();
 }
-
-function updateText(id, text) {
-  // Keep React from replacing the active contentEditable node and its caret.
-  if (id === "title") { titleText = text; titleInput.value = text; }
-  else if (id === "message") { messageText = text; messageInput.value = text; }
-  else {
-    const block = blockFor(id);
-    if (block) block.text = text;
+function addRemoteImage() {
+  const url = remoteImageUrlInput.value.trim();
+  try { if (new URL(url).protocol !== "https:") throw new Error(); } catch { formErrors.textContent = "Image URL must use HTTPS."; return; }
+  remoteImageUrlInput.value = "";
+  addBlock({ kind: "image", image_url: url, ...defaultMediaBlock });
+}
+async function uploadMedia(kind, file) {
+  mediaUploads += 1;
+  try {
+    const session = await window.futuremeSession;
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("file", file);
+    const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/media`, { method: "POST", headers: { "X-CSRF-Token": session.csrf_token }, body: form });
+    let body;
+    try { body = await response.json(); } catch { body = {}; }
+    if (!response.ok || !Number.isInteger(body.id) || typeof body.url !== "string") throw new Error(body.error || `${kind} upload failed.`);
+    mediaManifest.push(body);
+    addBlock({ kind, attachment_id: body.id, ...defaultMediaBlock });
+    renderMediaManifest();
+  } finally {
+    mediaUploads -= 1;
   }
 }
-
-function updateMediaMetadata(id, { aspectRatio }) {
-  const block = blockFor(id);
-  if (!block || block.aspect_ratio || !Number.isFinite(aspectRatio) || aspectRatio <= 0) return;
-  const canvas = posterPreview.querySelector(".editor-canvas");
-  if (!canvas) return;
-  const canvasRatio = canvas.clientWidth / canvas.clientHeight;
-  block.aspect_ratio = aspectRatio;
-  block.height = block.width * canvasRatio / aspectRatio;
-  if (block.y + block.height > 100) {
-    block.height = 100 - block.y;
-    block.width = block.height * aspectRatio / canvasRatio;
-  }
+function exceedsCapsuleLimit(extraFiles = []) {
+  return mediaManifest.reduce((total, item) => total + (item.size || 0), 0) + extraFiles.reduce((total, file) => total + file.size, 0) > 2 * 1024 * 1024;
+}
+function setMediaManifest(manifest) {
+  if (!Array.isArray(manifest)) return false;
+  mediaManifest = manifest.filter((item) => Number.isInteger(item.id) && typeof item.kind === "string" && typeof item.url === "string");
+  renderMediaManifest();
   renderPoster();
+  return true;
 }
-
-function renderPoster() {
-  window.PosterIsland.render(posterPreview, {
-    design, titleText, messageText, selectedBlockId, imagePreviewUrls, audioPreviewUrls, videoPreviewUrls,
-    onSelect: selectBlock,
-    onBlockChange: updateBlock,
-    onTextChange: updateText,
-    onInteractionStart: saveUndoState,
-    onMediaMetadata: updateMediaMetadata
+async function loadMediaManifest() {
+  const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/media`, { cache: "no-store" });
+  if (!response.ok) throw new Error("Couldn’t load uploaded media.");
+  if (!setMediaManifest(await response.json())) throw new Error("Invalid media manifest.");
+}
+function scheduleManifestRefresh() {
+  clearTimeout(manifestRefreshTimer);
+  manifestRefreshTimer = setTimeout(() => loadMediaManifest().catch(() => {}), 150);
+}
+function renderDocumentList(documents = []) {
+  const list = $("#document-list"); list.replaceChildren();
+  documents.forEach((document) => { const row = document.createElement("li"); const link = document.createElement("a"); link.href = document.url; link.textContent = document.name; row.append(link); list.append(row); });
+}
+function renderMediaManifest() {
+  let list = $("#media-manifest");
+  if (!list) {
+    list = document.createElement("section");
+    list.id = "media-manifest";
+    list.setAttribute("aria-label", "Uploaded media");
+    $("#document-list").after(list);
+  }
+  const referenced = new Set(Object.values(poster().blocks).map((block) => block.attachment_id).filter(Number.isInteger));
+  list.replaceChildren();
+  mediaManifest.filter((item) => !referenced.has(item.id)).forEach((item) => {
+    const row = document.createElement("p");
+    row.textContent = `Uploaded ${item.kind} is not on the poster. `;
+    const restore = document.createElement("button");
+    restore.type = "button"; restore.className = "btn sm quiet"; restore.textContent = "Add to poster";
+    restore.addEventListener("click", () => addBlock({ kind: item.kind, attachment_id: item.id, ...defaultMediaBlock }));
+    row.append(restore); list.append(row);
   });
 }
-
-function addImageBlock() {
-  const url = remoteImageUrlInput.value.trim();
-  const id = `image-${Date.now()}`;
-  const block = { id: id, x: 25, y: 48, width: 50, height: 30, rotation: 0 };
-
-  if (url) {
-    try {
-      if (new URL(url).protocol !== "https:") throw new Error();
-    } catch {
-      formErrors.textContent = "Image URL must use HTTPS.";
-      return;
+function localDate(value) {
+  const pad = (part) => String(part).padStart(2, "0");
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
+function minimumUnlockTime() {
+  const minimum = new Date(Date.now() + 5 * 60 * 1000);
+  minimum.setSeconds(0, 0);
+  minimum.setMinutes(minimum.getMinutes() + 1);
+  return minimum;
+}
+function unlockTimeIsSchedulable() {
+  return Boolean(unlockAtInput.value) && new Date(unlockAtInput.value).getTime() > Date.now() + 5 * 60 * 1000;
+}
+function populateUnlockTimes(selected = "") {
+  const date = unlockDateInput.value;
+  const minimum = minimumUnlockTime();
+  const firstMinute = date === localDate(minimum) ? minimum.getHours() * 60 + minimum.getMinutes() : 0;
+  unlockTimeInput.replaceChildren();
+  if (!date) {
+    unlockTimeInput.append(new Option("Choose a date first", ""));
+    unlockTimeInput.disabled = true;
+    unlockAtInput.value = "";
+    return;
+  }
+  unlockTimeInput.disabled = false;
+  unlockTimeInput.append(new Option("Choose a time", ""));
+  for (let minute = firstMinute; minute < 24 * 60; minute += 1) {
+    const hours = String(Math.floor(minute / 60)).padStart(2, "0");
+    const minutes = String(minute % 60).padStart(2, "0");
+    const value = `${hours}:${minutes}`;
+    const hour = Math.floor(minute / 60);
+    const label = `${hour % 12 || 12}:${minutes} ${hour < 12 ? "AM" : "PM"}`;
+    unlockTimeInput.append(new Option(label, value, false, value === selected));
+  }
+  syncUnlockAt();
+}
+function syncUnlockAt() {
+  unlockAtInput.value = unlockDateInput.value && unlockTimeInput.value ? `${unlockDateInput.value}T${unlockTimeInput.value}` : "";
+  setSaving(saving);
+}
+function updateUnlockMinimum() {
+  unlockDateInput.min = localDate(minimumUnlockTime());
+  if (unlockDateInput.value && unlockDateInput.value < unlockDateInput.min) unlockDateInput.value = "";
+  populateUnlockTimes(unlockTimeInput.value);
+}
+function setUnlockAt(value) {
+  if (!value) { unlockDateInput.value = ""; populateUnlockTimes(); return; }
+  const date = new Date(value);
+  unlockDateInput.value = localDate(date);
+  populateUnlockTimes(`${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`);
+}
+function updateStepAvailability() {
+  const missingTitle = !titleText.trim();
+  document.querySelectorAll('[data-show-step="design"], [data-show-step="deliver"]').forEach((button) => { button.disabled = missingTitle; });
+  const next = $(".title-gated-next");
+  next.dataset.disabled = String(missingTitle); next.tabIndex = missingTitle ? 0 : -1;
+}
+function showStep(step) {
+  if (step === "deliver" && !owner) step = "design";
+  if (step !== "write" && !titleText.trim()) return;
+  document.querySelectorAll("[data-step]").forEach((panel) => { panel.hidden = panel.dataset.step !== step; });
+  document.querySelectorAll(".create-steps [data-show-step]").forEach((tab) => tab.dataset.showStep === step ? tab.setAttribute("aria-current", "step") : tab.removeAttribute("aria-current"));
+}
+function setSaving(value) {
+  saving = value; savingOverlay.hidden = !value;
+  sealButton.disabled = value || Boolean(sealAt) || !unlockTimeIsSchedulable() || !["connected", "saved"].includes(collaborationStatus);
+}
+function renderSealSchedule() {
+  clearTimeout(sealScheduleTimer);
+  if (!sealAt || !draft) {
+    if (sealNotice.open) sealNotice.close();
+    noticedSealAt = undefined;
+    sealScheduleStatus.hidden = true;
+    cancelSealButton.hidden = true;
+    sealButton.hidden = !owner;
+    sealButton.disabled = saving || !unlockTimeIsSchedulable() || !["connected", "saved"].includes(collaborationStatus);
+    [unlockDateInput, unlockTimeInput, $("#recipient-email"), $("#add-recipient")].forEach((control) => { if (control) control.disabled = !owner; });
+    return;
+  }
+  const remaining = Math.max(0, new Date(sealAt).getTime() - Date.now());
+  const seconds = Math.ceil(remaining / 1000);
+  const countdown = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "now";
+  sealScheduleStatus.textContent = seconds > 0 ? `This capsule will seal automatically in ${countdown}.` : "This capsule is being sealed automatically.";
+  if (!owner) {
+    sealNoticeMessage.textContent = seconds > 0 ? `The owner scheduled this capsule to seal in ${countdown}. You can keep editing until then.` : "The owner’s capsule is being sealed now.";
+    if (noticedSealAt !== sealAt) { noticedSealAt = sealAt; sealNotice.showModal(); }
+  }
+  sealScheduleStatus.hidden = false;
+  sealButton.hidden = true;
+  cancelSealButton.hidden = !owner;
+  [unlockDateInput, unlockTimeInput, $("#recipient-email"), $("#add-recipient")].forEach((control) => { if (control) control.disabled = !owner || Boolean(sealAt); });
+  sealScheduleTimer = setTimeout(renderSealSchedule, 1000);
+}
+async function refreshSealSchedule() {
+  if (!editingCapsuleId || !draft) return;
+  const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}?editing=true`, { cache: "no-store" });
+  if (!response.ok) return;
+  const capsule = await response.json();
+  sealAt = capsule.seal_at || null;
+  if (!capsule.draft) { location.assign(`/capsule.html?id=${capsule.id}`); return; }
+  renderSealSchedule();
+  setTimeout(() => refreshSealSchedule().catch(() => {}), 5_000);
+}
+function setCollaborationControls(enabled) {
+  [presetInput, backgroundInput, accentInput, fontInput, remoteImageUrlInput, $("#add-message-block"), $("#make-title-block"), $("#restore-title-block")]
+    .forEach((control) => { control.disabled = !enabled; });
+}
+function setCollaborationStatus(status, detail) {
+  collaborationStatus = status;
+  const labels = { starting: "Creating your collaborative draft…", connecting: "Poster collaboration is connecting.", unavailable: "Poster collaboration is unavailable. Your draft remains editable after it reconnects.", connected: "Poster collaboration connected.", pending: "Poster changes are waiting to sync.", "offline-pending": "Poster collaboration is offline; keep this page open.", saved: "Poster saved.", reconnecting: "Poster collaboration is reconnecting.", disconnected: "Poster collaboration is disconnected." };
+  const label = status === "error" ? `Poster collaboration stopped: ${detail || "the server rejected the update"}.` : labels[status];
+  const element = $("#collaboration-status"); element.textContent = label || ""; element.hidden = !label;
+  const connected = ["connected", "pending", "saved"].includes(status);
+  const mediaReady = draft && Boolean(editingCapsuleId) && connected;
+  [imageInput, audioInput, videoInput].forEach((input) => { input.disabled = !mediaReady; });
+  setCollaborationControls(connected);
+  if (status === "connected" && collaboration?.synced) {
+    if (queuedText.size) {
+      const queued = [...queuedText]; queuedText.clear();
+      queued.forEach(([id, value]) => {
+        if (id === "title") { titleText = value; titleInput.value = value; }
+        if (id === "message") { messageText = value; messageInput.value = value; }
+        collaboration.setText(id, value);
+      });
+      renderPoster();
     }
-    block.image_url = url;
-    remoteImageUrlInput.value = "";
-  } else {
-    const imageIndex = design.sealed_blocks.filter((item) => Number.isInteger(item.image_index)).length;
-    const file = imageInput.files[imageIndex];
-    if (!file) {
-      formErrors.textContent = "Choose an image or paste an HTTPS image URL.";
-      return;
-    }
-    block.image_index = imageIndex;
-    imagePreviewUrls[id] = URL.createObjectURL(file);
+    // The initial manifest request can race WebSocket admission and its lease.
+    // Retry once connected so collaborator media receives its authorized URLs.
+    if (editingCapsuleId) loadMediaManifest().catch(() => {});
   }
-
-  design.sealed_blocks.push(block);
-  selectBlock(id);
+  setSaving(saving);
 }
-
-function addMediaBlocks(type, startIndex, count) {
-  for (let offset = 0; offset < count; offset += 1) {
-    const index = startIndex + offset;
-    const id = `${type}-${Date.now()}-${index}`;
-    design.sealed_blocks.push({
-      id: id, media_type: type, media_index: index,
-      x: 12 + (index * 13) % 50, y: 48 + (index * 9) % 35,
-      width: type === "video" ? 35 : 45, height: type === "video" ? 25 : 10, rotation: 0
-    });
-    selectedBlockId = id;
-  }
-  renderPoster();
+function textOffset(element, node, offset) {
+  const range = document.createRange(); range.selectNodeContents(element); range.setEnd(node, offset); return range.toString().length;
 }
-
-function saveUndoState() {
-  undoHistory.push({ design: structuredClone(design), titleText, messageText, selectedBlockId,
-    existingImages: [...existingImages], existingAudio: [...existingAudio], existingVideo: [...existingVideo],
-    removedAttachmentIds: [...removedAttachmentIds], imageFiles: [...imageFiles], audioFiles: [...audioFiles], videoFiles: [...videoFiles],
-    audioPreviewUrls: [...audioPreviewUrls], videoPreviewUrls: [...videoPreviewUrls], imagePreviewUrls: { ...imagePreviewUrls } });
+function selection() {
+  if (document.activeElement === titleInput) return { id: "title", start: titleInput.selectionStart, end: titleInput.selectionEnd };
+  if (document.activeElement === messageInput) return { id: "message", start: messageInput.selectionStart, end: messageInput.selectionEnd };
+  const block = document.activeElement?.closest?.("[data-block-id]");
+  const current = document.getSelection();
+  if (!block?.isContentEditable || !current?.rangeCount || !block.contains(current.anchorNode) || !block.contains(current.focusNode)) return null;
+  return { id: block.dataset.blockId, start: textOffset(block, current.anchorNode, current.anchorOffset), end: textOffset(block, current.focusNode, current.focusOffset) };
 }
-
-function undo() {
-  const state = undoHistory.pop();
-  if (!state) return;
-  Object.assign(design, state.design);
-  titleText = state.titleText;
-  messageText = state.messageText;
-  selectedBlockId = state.selectedBlockId;
-  existingImages = state.existingImages; existingAudio = state.existingAudio; existingVideo = state.existingVideo;
-  removedAttachmentIds = state.removedAttachmentIds;
-  imageFiles = state.imageFiles; audioFiles = state.audioFiles; videoFiles = state.videoFiles;
-  audioPreviewUrls = state.audioPreviewUrls; videoPreviewUrls = state.videoPreviewUrls;
-  Object.keys(imagePreviewUrls).forEach((id) => delete imagePreviewUrls[id]);
-  Object.assign(imagePreviewUrls, state.imagePreviewUrls);
-  existingMediaSize = [...existingImages, ...existingAudio, ...existingVideo].reduce((sum, attachment) => sum + attachment.size, 0);
-  imageSignedIds = [];
-  const files = new DataTransfer();
-  imageFiles.forEach((file) => files.items.add(file));
-  imageInput.files = files.files;
-  renderPoster();
+function restorePosterSelection(position) {
+  if (!position?.id || !Number.isInteger(position.start)) return;
+  const block = posterPreview.querySelector(`[data-block-id="${CSS.escape(position.id)}"]`);
+  if (!block?.isContentEditable) return;
+  const node = block.firstChild;
+  const offset = Math.min(position.start, node?.textContent.length || 0);
+  const range = document.createRange(); range.setStart(node || block, offset); range.collapse(true);
+  const current = document.getSelection(); current.removeAllRanges(); current.addRange(range);
 }
-
-function removeMediaAt(existing, files, index) {
-  if (index < existing.length) {
-    const [attachment] = existing.splice(index, 1);
-    removedAttachmentIds.push(attachment.id);
-    existingMediaSize -= attachment.size;
-  } else {
-    files.splice(index - existing.length, 1);
-  }
+function showRemoteMessage(message, position) {
+  messageText = message;
+  reconcileInput("message", message, position?.id === "message" ? position : null);
 }
-
-function deleteSelectedImage() {
-  saveUndoState();
-  const block = blockFor(selectedBlockId);
-  if (selectedBlockId === "title" || selectedBlockId === "message") {
-    design.hidden_blocks.push(selectedBlockId);
-    selectedBlockId = "audio";
-    renderPoster();
-    return;
-  }
-
-  if (block?.text) {
-    design.sealed_blocks = design.sealed_blocks.filter((item) => item.id !== block.id);
-    selectedBlockId = "message";
-    renderPoster();
-    return;
-  }
-
-  if (!block || (!block.image_url && !Number.isInteger(block.image_index) && !block.media_type && selectedBlockId !== "audio" && selectedBlockId !== "video")) {
-    formErrors.textContent = "Select media to delete it.";
-    return;
-  }
-
-  if (selectedBlockId === "audio") {
-    design.audio_block = null;
-    audioInput.value = "";
-    removeMediaAt(existingAudio, audioFiles, 0);
-    audioPreviewUrls.splice(0, 1);
-    design.sealed_blocks.forEach((item) => { if (item.media_type === "audio" && item.media_index > 0) item.media_index -= 1; });
-    selectedBlockId = "message";
-    renderPoster();
-    return;
-  }
-  if (selectedBlockId === "video") {
-    design.video_block = null;
-    videoInput.value = "";
-    removeMediaAt(existingVideo, videoFiles, 0);
-    videoPreviewUrls.splice(0, 1);
-    design.sealed_blocks.forEach((item) => { if (item.media_type === "video" && item.media_index > 0) item.media_index -= 1; });
-    selectedBlockId = "message";
-    renderPoster();
-    return;
-  }
-
-  if (block?.media_type) {
-    const files = block.media_type === "audio" ? audioFiles : videoFiles;
-    const existing = block.media_type === "audio" ? existingAudio : existingVideo;
-    const urls = block.media_type === "audio" ? audioPreviewUrls : videoPreviewUrls;
-    removeMediaAt(existing, files, block.media_index);
-    urls.splice(block.media_index, 1);
-    design.sealed_blocks.forEach((item) => {
-      if (item.media_type === block.media_type && item.media_index > block.media_index) item.media_index -= 1;
-    });
-  } else if (Number.isInteger(block.image_index)) {
-    removeMediaAt(existingImages, imageFiles, block.image_index);
-    const files = new DataTransfer();
-    imageFiles.forEach((file) => files.items.add(file));
-    imageInput.files = files.files;
-    imageSignedIds = [];
-    design.sealed_blocks.forEach((item) => { if (item.image_index > block.image_index) item.image_index -= 1; });
-    delete imagePreviewUrls[block.id];
-  }
-
-  design.sealed_blocks = design.sealed_blocks.filter((item) => item.id !== block.id);
-  selectedBlockId = "message";
-  renderPoster();
+function collaborationAccessLost(reason) {
+  window.location.replace(`/collaboration-ended.html?reason=${encodeURIComponent(reason)}`);
 }
-
-function addMessageBlock() {
-  const id = `message-${Date.now()}`;
-  design.sealed_blocks.push({ id: id, kind: "message", text: "New message", x: 12, y: 78, width: 50, height: 12, rotation: 0 });
-  selectBlock(id);
+function startCollaboration() {
+  if (!editingCapsuleId || !draft || collaboration) return;
+  setCollaborationStatus("connecting");
+  collaboration = new window.CapsuleCollaboration.MessageCollaboration({
+    capsuleId: editingCapsuleId, csrfToken: "", onMessage: showRemoteMessage, onSelection: selection,
+    onChange: (position) => {
+      syncInputs(position); renderPoster();
+      restorePosterSelection(position); renderMediaManifest(); scheduleManifestRefresh();
+    }, onStatus: setCollaborationStatus, onAccessLost: collaborationAccessLost
+  });
+  window.futuremeSession.then((session) => { collaboration.csrfToken = session.csrf_token; collaboration.start(); }).catch(() => setCollaborationStatus("unavailable"));
 }
-
-function makeSelectedTextTitle() {
-  const block = blockFor(selectedBlockId);
-  if (!block?.text) {
-    formErrors.textContent = "Select a text block to make it the title.";
-    return;
-  }
-  titleText = block.text;
-  design.title_block = { x: block.x, y: block.y, width: block.width, height: block.height, rotation: block.rotation };
-  design.hidden_blocks = design.hidden_blocks.filter((id) => id !== "title");
-  design.sealed_blocks = design.sealed_blocks.filter((item) => item.id !== block.id);
-  selectedBlockId = "title";
-  renderPoster();
+function scheduleDraftCreation() {
+  clearTimeout(draftCreationTimer);
+  if (editingCapsuleId || !titleText.trim()) return;
+  draftCreationTimer = setTimeout(() => ensureDraft().catch((error) => { formErrors.textContent = error.message; }), 500);
 }
-
-function restoreTitleBlock() {
-  design.hidden_blocks = design.hidden_blocks.filter((id) => id !== "title");
-  selectedBlockId = "title";
-  renderPoster();
-}
-
-async function uploadSelectedImages(session) {
-  const files = imageFiles;
-
-  for (const file of files.slice(imageSignedIds.length)) {
-    const formData = new FormData();
-    formData.append("image", file);
-    const response = await fetch("/api/uploads", {
+async function ensureDraft() {
+  if (editingCapsuleId) return editingCapsuleId;
+  if (!titleText.trim()) throw new Error("Enter a title before creating a draft.");
+  if (draftCreationPromise) return draftCreationPromise;
+  setCollaborationStatus("starting");
+  draftCreationPromise = (async () => {
+    const session = await window.futuremeSession;
+    if (!session.user) { location.assign("/login"); return; }
+    const response = await fetch("/api/capsules", {
       method: "POST",
-      headers: { "X-CSRF-Token": session.csrf_token },
-      body: formData
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token, "Idempotency-Key": draftIdempotencyKey },
+      body: JSON.stringify({ capsule: { title: titleText.trim(), message: messageText, draft: true } })
     });
-    const responseBody = await response.json();
-
-    if (!response.ok) throw new Error(Object.values(responseBody.errors || {}).flat().join(", ") || "Image upload failed.");
-    imageSignedIds.push(responseBody.signed_id);
-  }
-
-  return imageSignedIds;
+    if (!response.ok) throw new Error("Couldn’t create a collaborative draft. Retrying will not create a duplicate.");
+    const capsule = await response.json();
+    editingCapsuleId = String(capsule.id); capsuleVersion = capsule.lock_version;
+    history.replaceState(null, "", `/create.html?id=${encodeURIComponent(editingCapsuleId)}`);
+    $("#cancel-edit").href = `/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`;
+    enableCapsuleDeletion();
+    startCollaboration();
+    if (deliveryDirty) scheduleDeliverySave();
+    return editingCapsuleId;
+  })();
+  try { return await draftCreationPromise; } finally { draftCreationPromise = null; }
 }
-
-async function uploadMedia(session, files, type) {
-  const signedIds = [];
-  for (const file of files) {
-    const formData = new FormData();
-    formData.append(type, file);
-    const response = await fetch("/api/uploads", {
-      method: "POST", headers: { "X-CSRF-Token": session.csrf_token }, body: formData
+function hasExtraText() {
+  return Object.values(poster().blocks).some((block) => block.kind === "text" && String(block.text || "").trim());
+}
+function scheduleDeliverySave() {
+  deliveryDirty = true;
+  clearTimeout(deliverySaveTimer);
+  if (!editingCapsuleId || !owner) return;
+  deliverySaveTimer = setTimeout(() => saveDeliverySettings().catch((error) => { formErrors.textContent = error.message; }), 500);
+}
+async function saveDeliverySettings() {
+  if (!editingCapsuleId || !owner) return;
+  if (deliverySaveInFlight) return deliverySavePromise;
+  deliverySaveInFlight = true;
+  deliveryDirty = false;
+  let saved = false;
+  deliverySavePromise = (async () => {
+    const session = await window.futuremeSession;
+    const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token },
+      body: JSON.stringify({ capsule: {
+        lock_version: capsuleVersion,
+        unlock_at: unlockAtInput.value ? new Date(unlockAtInput.value).toISOString() : "",
+        recipient_emails: window.capsuleRecipients.emails()
+      } })
     });
     const body = await response.json();
-    if (!response.ok) throw new Error(Object.values(body.errors || {}).flat().join(", ") || `${type} upload failed.`);
-    signedIds.push(body.signed_id);
+    if (!response.ok) throw new Error(Object.values(body.errors || {}).flat().join(", ") || body.error || "Couldn’t save delivery settings.");
+    capsuleVersion = body.lock_version;
+    saved = true;
+    deliveryUnsaved = false;
+  })();
+  try { return await deliverySavePromise; } catch (error) {
+    deliveryDirty = true;
+    deliveryUnsaved = true;
+    throw error;
+  } finally {
+    deliverySaveInFlight = false;
+    deliverySavePromise = null;
+    if (saved && deliveryDirty) scheduleDeliverySave();
   }
-  return signedIds;
 }
-
-function showStep(step) {
-  document.querySelectorAll("[data-step]").forEach((panel) => { panel.hidden = panel.dataset.step !== step; });
-  document.querySelectorAll(".create-steps [data-show-step]").forEach((tab) => {
-    if (tab.dataset.showStep === step) tab.setAttribute("aria-current", "step");
-    else tab.removeAttribute("aria-current");
-  });
+async function flushDeliverySettings() {
+  clearTimeout(deliverySaveTimer);
+  if (deliverySaveInFlight) await deliverySavePromise;
+  clearTimeout(deliverySaveTimer);
+  if (deliveryDirty || deliveryUnsaved) await saveDeliverySettings();
+  if (deliveryDirty || deliveryUnsaved) throw new Error("Delivery settings are unsaved.");
 }
-
-function showValidationErrors(errors) {
-  formErrors.textContent = Object.values(errors).flat().join(", ");
-  if (errors.title || errors.message) showStep("write");
-  else if (errors.unlock_at) showStep("deliver");
+async function sendPendingCollaborators() {
+  if (!draft) return;
+  if (collaboratorInvitationPromise) return collaboratorInvitationPromise;
+  collaboratorInvitationPromise = (async () => {
+    const session = await window.futuremeSession;
+    for (const collaborator of collaboratorList.filter((item) => !item.id)) {
+      const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/collaborators`, {
+        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: JSON.stringify({ email: collaborator.email })
+      });
+      if (!response.ok) throw new Error(`Couldn’t invite ${collaborator.email}.`);
+    }
+    if (collaboratorList.some((item) => !item.id)) {
+      const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}?editing=true`, { cache: "no-store" });
+      if (response.ok) renderCollaborators((await response.json()).collaborators || []);
+    }
+  })();
+  try { return await collaboratorInvitationPromise; } finally { collaboratorInvitationPromise = null; }
 }
-
-function setSaving(saving) {
-  savingOverlay.hidden = !saving;
-  sealButton.disabled = saving;
-}
-
-async function createCapsule() {
-  formErrors.textContent = "";
-  const unlockAt = unlockAtInput.value;
-  const messageBlocks = design.sealed_blocks.filter((block) => block.text).map((block) => String(block.text).trim()).filter(Boolean);
-  const capsuleMessage = String(messageText || "").trim() || messageBlocks.join("\n");
-  const missingFields = [];
-  if (!String(titleText || "").trim()) missingFields.push("Title can't be blank");
-  if (!capsuleMessage) missingFields.push("Message can't be blank");
-  if (!unlockAt) missingFields.push("Unlock at can't be blank");
-  if (missingFields.length) {
-    formErrors.textContent = missingFields.join(", ");
-    showStep(!String(titleText || "").trim() || !capsuleMessage ? "write" : "deliver");
-    return;
-  }
+async function scheduleSeal() {
+  if (!owner) throw new Error("Only the owner can schedule sealing.");
+  if (!titleText.trim()) throw new Error("Title can’t be blank");
+  if (!editingCapsuleId) await ensureDraft();
+  if (!["connected", "saved"].includes(collaborationStatus)) throw new Error("Wait for poster changes to sync before scheduling sealing.");
+  if (!(messageText.trim() || hasExtraText()) || !unlockAtInput.value) throw new Error(!(messageText.trim() || hasExtraText()) ? "Message can’t be blank" : "Unlock at can’t be blank");
+  if (new Date(unlockAtInput.value).getTime() <= Date.now() + 5 * 60 * 1000) throw new Error("Set the unlock time at least five minutes from now before scheduling sealing.");
   setSaving(true);
+  await flushDeliverySettings();
+  await sendPendingCollaborators();
   const session = await window.futuremeSession;
-  if (!session.user) { location.assign("/login"); return; }
-
-  let imageSignedIds, audioSignedIds, videoSignedIds;
-  try {
-    imageSignedIds = await uploadSelectedImages(session);
-    audioSignedIds = await uploadMedia(session, audioFiles, "audio");
-    videoSignedIds = await uploadMedia(session, videoFiles, "video");
-  } catch (error) {
-    formErrors.textContent = error.message;
-    setSaving(false);
-    return;
-  }
-
-  if (!String(messageText || "").trim() && messageBlocks.length && !design.hidden_blocks.includes("message")) design.hidden_blocks.push("message");
-
-  const capsule = {
-    title: titleText,
-    draft: false,
-    message: capsuleMessage,
-    unlock_at: unlockAt ? new Date(unlockAt).toISOString() : "",
-    image_signed_ids: imageSignedIds,
-    audio_signed_ids: audioSignedIds,
-    video_signed_ids: videoSignedIds,
-    lock_version: capsuleVersion,
-    removed_attachment_ids: removedAttachmentIds,
-    ...(canManageEditors ? { recipient_emails: window.capsuleRecipients.emails() } : {}),
-    design: design
-  };
-  const response = await fetch(editingCapsuleId ? `/api/capsules/${editingCapsuleId}` : "/api/capsules", {
-    method: editingCapsuleId ? "PATCH" : "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token },
-    body: JSON.stringify({ capsule: capsule })
-  });
-
+  const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/seal_schedule`, { method: "POST", headers: { "X-CSRF-Token": session.csrf_token } });
+  const body = await response.json();
   if (!response.ok) {
-    const responseBody = await response.json();
-    showValidationErrors(responseBody.errors || { base: [responseBody.error || "Couldn't save this capsule."] });
-    setSaving(false);
-    return;
+    if (body.error === "This capsule has already been sealed.") { location.replace(`/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`); return; }
+    throw new Error(Object.values(body.errors || {}).flat().join(", ") || body.error || "Couldn’t schedule sealing.");
   }
-
-  const createdCapsule = await response.json();
-  location.assign(`/capsule.html?id=${createdCapsule.id}`);
+  sealAt = body.seal_at;
+  setSaving(false);
+  renderSealSchedule();
+}
+async function cancelSealSchedule() {
+  const session = await window.futuremeSession;
+  const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/seal_schedule`, { method: "DELETE", headers: { "X-CSRF-Token": session.csrf_token } });
+  if (!response.ok) throw new Error("Couldn’t cancel scheduled sealing.");
+  sealAt = null;
+  renderSealSchedule();
 }
 
-async function loadCapsuleForEditing() {
-  if (!editingCapsuleId) return;
-  [imageInput, audioInput, videoInput, sealButton].forEach((input) => { input.disabled = true; });
-  const response = await fetch(`/api/capsules/${editingCapsuleId}?editing=true`, { cache: "no-store" });
-  const capsule = await response.json();
-  if (!response.ok) { location.replace(`/capsule.html?id=${editingCapsuleId}`); return; }
-  if (!Number.isSafeInteger(capsule.media_byte_size) || capsule.media_byte_size < 0) throw new Error("Missing media size");
-  const attachments = capsule.media_attachments;
-  if (!attachments || ![attachments.images, attachments.audio, attachments.video].every((items) => Array.isArray(items) && items.every((item) => Number.isSafeInteger(item.id) && Number.isSafeInteger(item.size) && item.size >= 0))) throw new Error("Missing attachments");
-  window.capsuleRecipients.setEmails(capsule.recipient_emails || []);
-  existingImages = attachments.images; existingAudio = attachments.audio; existingVideo = attachments.video;
-  existingMediaSize = capsule.media_byte_size;
-  [imageInput, audioInput, videoInput, sealButton].forEach((input) => { input.disabled = false; });
-  titleText = capsule.title || "";
-  messageText = capsule.message || "";
-  titleInput.value = titleText;
-  messageInput.value = messageText;
-  if (capsule.unlock_at) unlockAtInput.value = new Date(capsule.unlock_at).toISOString().slice(0, 16);
-  capsuleVersion = capsule.lock_version;
-  canManageEditors = capsule.owner;
-  document.querySelector("#delivery-recipients").hidden = !canManageEditors;
-  document.querySelector("#delete-edit-form").hidden = !canManageEditors || !deleteTokenReady;
-  savedDocuments = capsule.documents || [];
-  renderDocumentList();
-  Object.assign(design, capsule.design);
-  (design.sealed_blocks || []).forEach((block) => {
-    if (Number.isInteger(block.image_index)) imagePreviewUrls[block.id] = existingImages[block.image_index]?.url;
-  });
-  audioPreviewUrls = capsule.audio_url || [];
-  videoPreviewUrls = capsule.video_url || [];
-  sealButton.textContent = capsule.draft ? "Seal the capsule" : "Save changes";
-  renderPoster();
-}
-
-presetInput.addEventListener("change", () => {
-  const preset = themePresets[presetInput.value];
-  design.theme.background_color = preset.background_color;
-  design.theme.accent_color = preset.accent_color;
-  backgroundInput.value = preset.background_color;
-  accentInput.value = preset.accent_color;
-  renderPoster();
-});
-backgroundInput.addEventListener("input", () => { design.theme.background_color = backgroundInput.value; renderPoster(); });
-accentInput.addEventListener("input", () => { design.theme.accent_color = accentInput.value; renderPoster(); });
-fontInput.addEventListener("change", () => { design.theme.font = fontInput.value; renderPoster(); });
-titleInput.addEventListener("input", () => { titleText = titleInput.value; renderPoster(); });
-messageInput.addEventListener("input", () => { messageText = messageInput.value; renderPoster(); });
-let capsuleLimitErrorTimer;
-function showCapsuleLimitError() {
-  const message = "This file can't be added: it would exceed this capsule's 2 MB limit.";
-  formErrors.textContent = message;
-  clearTimeout(capsuleLimitErrorTimer);
-  capsuleLimitErrorTimer = setTimeout(() => {
-    if (formErrors.textContent === message) formErrors.textContent = "";
-  }, 5000);
-  alert(message);
-}
-
-function renderDocumentList() {
-  const list = document.querySelector("#document-list");
-  list.replaceChildren();
-  for (const doc of [...savedDocuments]) {
-    const row = document.createElement("li");
-    row.textContent = doc.name;
+function renderCollaborators(items) {
+  collaboratorList = items;
+  const list = $("#collaborator-list"); list.replaceChildren();
+  items.forEach((collaborator) => {
+    const row = document.createElement("li"); row.className = "recipient-chip";
+    const label = document.createElement("span"); label.textContent = `${collaborator.email} (${collaborator.id ? (collaborator.accepted ? "accepted" : "invited") : "not sent"})`; row.append(label);
+    if (owner) {
+      const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "Remove"; remove.setAttribute("aria-label", `Remove collaborator ${collaborator.email}`);
+      remove.addEventListener("click", async () => {
+        if (!collaborator.id) return renderCollaborators(collaboratorList.filter((item) => item !== collaborator));
+        const session = await window.futuremeSession;
+        const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/collaborators/${collaborator.id}`, { method: "DELETE", headers: { "X-CSRF-Token": session.csrf_token } });
+        if (!response.ok) return $("#collaborator-error").textContent = "Couldn’t remove collaborator.";
+        renderCollaborators(collaboratorList.filter((item) => item.id !== collaborator.id));
+      });
+      row.append(remove);
+    }
     list.append(row);
-  }
-}
-
-function exceedsCapsuleLimit(extraFiles = []) {
-  return [...imageFiles, ...audioFiles, ...videoFiles, ...savedDocuments, ...extraFiles].reduce((total, file) => total + file.size, existingMediaSize) > maxCapsuleSize;
-}
-
-function addSelectedMedia(input, files, label) {
-  const addedFiles = Array.from(input.files);
-  if (!addedFiles.length) return false;
-  const error = addedFiles.some((file) => !file.type.startsWith(`${label.toLowerCase()}/`)) ? `${label} files only.` :
-    addedFiles.some((file) => file.size > maxCapsuleSize) ? "Each file must be 2 MB or smaller." :
-    exceedsCapsuleLimit(addedFiles) ? "This file can't be added: it would exceed this capsule's 2 MB limit." : null;
-  if (error) {
-    if (error.includes("capsule's")) showCapsuleLimitError();
-    else formErrors.textContent = error;
-    input.value = "";
-    return false;
-  }
-  files.push(...addedFiles);
-  input.value = ""; // Allows selecting the same file again.
-  return addedFiles;
-}
-
-videoInput.addEventListener("change", () => {
-  if (!videoInput.files.length) return;
-  saveUndoState();
-  const addedFiles = addSelectedMedia(videoInput, videoFiles, "Video");
-  if (!addedFiles) { undoHistory.pop(); return; }
-  const firstIndex = existingVideo.length + videoFiles.length - addedFiles.length;
-  videoPreviewUrls.push(...addedFiles.map((file) => URL.createObjectURL(file)));
-  addMediaBlocks("video", firstIndex, addedFiles.length);
-});
-audioInput.addEventListener("change", () => {
-  if (!audioInput.files.length) return;
-  saveUndoState();
-  const addedFiles = addSelectedMedia(audioInput, audioFiles, "Audio");
-  if (!addedFiles) { undoHistory.pop(); return; }
-  const firstIndex = existingAudio.length + audioFiles.length - addedFiles.length;
-  audioPreviewUrls.push(...addedFiles.map((file) => URL.createObjectURL(file)));
-  addMediaBlocks("audio", firstIndex, addedFiles.length);
-});
-imageInput.addEventListener("change", () => {
-  const addedFiles = Array.from(imageInput.files);
-  if (addedFiles.some(file => !file.type.startsWith("image/"))) {
-    formErrors.textContent = "Unsupported file type. Choose an image.";
-    imageInput.value = "";
-    return;
-  }
-  if (addedFiles.some((file) => file.size > maxCapsuleSize)) {
-    formErrors.textContent = "Each file must be 2 MB or smaller.";
-    imageInput.value = "";
-    return;
-  }
-  if (exceedsCapsuleLimit(addedFiles)) {
-    showCapsuleLimitError();
-    imageInput.value = "";
-    return;
-  }
-  if (!addedFiles.length) return;
-  saveUndoState();
-  const firstIndex = existingImages.length + imageFiles.length;
-  imageFiles.push(...addedFiles);
-  const files = new DataTransfer();
-  imageFiles.forEach((file) => files.items.add(file));
-  imageInput.files = files.files;
-  imageSignedIds = [];
-  addedFiles.forEach((file, offset) => {
-    const imageIndex = firstIndex + offset;
-    const id = `image-${Date.now()}-${imageIndex}`;
-    imagePreviewUrls[id] = URL.createObjectURL(file);
-    design.sealed_blocks.push({ id, x: 10 + (imageIndex * 13) % 50, y: 20 + (imageIndex * 11) % 45, width: 35, height: 30, rotation: 0, image_index: imageIndex });
-    selectedBlockId = id;
   });
+  $("#collaborator-count").textContent = `${items.length} ${items.length === 1 ? "collaborator" : "collaborators"}`;
+}
+async function enableCapsuleDeletion() {
+  const form = $("#delete-edit-form");
+  if (!owner || !editingCapsuleId) { form.hidden = true; return; }
+  form.action = `/capsules/${encodeURIComponent(editingCapsuleId)}/delete`;
+  try {
+    const response = await fetch(`/api/session?form_action=${encodeURIComponent(form.action)}`, { cache: "no-store" });
+    if (!response.ok) throw new Error();
+    const session = await response.json();
+    $("#delete-edit-token").value = session.csrf_token;
+    form.hidden = false;
+    form.onsubmit = (event) => { event.preventDefault(); $("#delete-capsule-confirm").showModal(); };
+    $("#confirm-delete-edit").onclick = () => form.submit();
+  } catch { formErrors.textContent = "Couldn’t enable deletion. Please refresh and try again."; }
+}
+async function loadCapsule() {
+  if (!editingCapsuleId) return;
+  const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}?editing=true`, { cache: "no-store" });
+  if (!response.ok) { location.replace(`/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`); return; }
+  const capsule = await response.json();
+  owner = Boolean(capsule.owner); draft = Boolean(capsule.draft); capsuleVersion = capsule.lock_version; sealAt = capsule.seal_at || null;
+  titleText = capsule.title || ""; messageText = capsule.message || ""; titleInput.value = titleText; messageInput.value = messageText;
+  setUnlockAt(capsule.unlock_at);
+  legacyDesign = capsule.design; setMediaManifest(capsule.media_attachments); window.capsuleRecipients.setEmails(capsule.recipient_emails || []); renderDocumentList(capsule.documents || []);
+  $("#delivery-recipients").hidden = !owner; $("#collaborator-management").hidden = !draft; sealButton.hidden = !owner;
+  document.querySelectorAll('[data-show-step="deliver"]').forEach((button) => { button.hidden = !owner; });
+  if (!owner && !$("[data-step='deliver']").hidden) showStep("design");
+  renderCollaborators(capsule.collaborators || []);
+  enableCapsuleDeletion();
+  $("#cancel-edit").href = `/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`;
   renderPoster();
-});
-window.addEventListener("keydown", (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
-    event.preventDefault();
-    undo();
-    return;
-  }
-  if ((event.key !== "Delete" && event.key !== "Backspace") || event.target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(event.target.tagName) || (event.target.tagName === "INPUT" && event.target.type !== "file")) return;
-  event.preventDefault();
-  deleteSelectedImage();
-});
-remoteImageUrlInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    addImageBlock();
-  }
-});
-addMessageButton.addEventListener("click", addMessageBlock);
-makeTitleBlockButton.addEventListener("click", makeSelectedTextTitle);
-restoreTitleBlockButton.addEventListener("click", restoreTitleBlock);
-sealButton.addEventListener("click", () => {
-  createCapsule().catch((error) => {
-    console.error(error);
-    setSaving(false);
-    formErrors.textContent = error.message || "Couldn't seal this capsule. Please refresh and try again.";
-  });
-});
-
-if (editingCapsuleId) {
-  document.querySelector("#cancel-edit").href = `/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`;
-  const deleteForm = document.querySelector("#delete-edit-form");
-  deleteForm.action = `/capsules/${encodeURIComponent(editingCapsuleId)}/delete`;
-  deleteForm.addEventListener("submit", (event) => {
-    if (!confirm("Delete this capsule and its media permanently?")) event.preventDefault();
-  });
-  fetch(`/api/session?form_action=${encodeURIComponent(deleteForm.action)}`, { cache: "no-store" })
-    .then((response) => { if (!response.ok) throw new Error(); return response.json(); })
-    .then((session) => {
-      if (!session.csrf_token) throw new Error();
-      document.querySelector("#delete-edit-token").value = session.csrf_token;
-      deleteTokenReady = true;
-      deleteForm.hidden = !canManageEditors;
-    })
-    .catch(() => { formErrors.textContent = "Couldn't enable deletion. Please refresh and try again."; });
+  if (draft) { startCollaboration(); loadMediaManifest().catch((error) => { formErrors.textContent = error.message; }); refreshSealSchedule().catch(() => {}); }
+  else setCollaborationStatus("saved");
+  renderSealSchedule();
 }
 
-document.querySelectorAll("[data-show-step]").forEach((button) => {
-  button.addEventListener("click", () => showStep(button.dataset.showStep));
+presetInput.addEventListener("change", () => { const preset = themePresets[presetInput.value]; updateTheme("background_color", preset.background_color); updateTheme("accent_color", preset.accent_color); });
+backgroundInput.addEventListener("input", () => updateTheme("background_color", backgroundInput.value));
+accentInput.addEventListener("input", () => updateTheme("accent_color", accentInput.value));
+fontInput.addEventListener("change", () => updateTheme("font", fontInput.value));
+titleInput.addEventListener("input", () => { updateText("title", titleInput.value); scheduleDraftCreation(); });
+messageInput.addEventListener("input", () => updateText("message", messageInput.value));
+[[titleInput, "title"], [messageInput, "message"]].forEach(([input, id]) => {
+  input.addEventListener("compositionstart", () => composingInputs.add(id));
+  input.addEventListener("compositionend", () => {
+    composingInputs.delete(id);
+    setTimeout(() => reconcileAfterComposition(id));
+  });
 });
-
+unlockDateInput.addEventListener("change", () => { populateUnlockTimes(); scheduleDeliverySave(); });
+unlockTimeInput.addEventListener("change", () => { syncUnlockAt(); scheduleDeliverySave(); });
+$("#delivery-recipients").addEventListener("click", () => setTimeout(scheduleDeliverySave));
+$("#recipient-email").addEventListener("keydown", (event) => { if (event.key === "Enter") setTimeout(scheduleDeliverySave); });
+remoteImageUrlInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addRemoteImage(); } });
+$("#add-message-block").addEventListener("click", addTextBlock);
+$("#make-title-block").addEventListener("click", makeSelectedTextTitle);
+$("#restore-title-block").addEventListener("click", restoreTitleBlock);
+[[imageInput, "image"], [audioInput, "audio"], [videoInput, "video"]].forEach(([input, kind]) => input.addEventListener("change", () => {
+  const files = Array.from(input.files); input.value = "";
+  if (files.some((file) => !file.type.startsWith(`${kind}/`))) { formErrors.textContent = `${kind[0].toUpperCase()}${kind.slice(1)} files only.`; return; }
+  if (files.some((file) => file.size > 2 * 1024 * 1024)) { formErrors.textContent = "Each file must be 2 MB or smaller."; return; }
+  files.reduce((pending, file) => pending.then(() => uploadMedia(kind, file)), Promise.resolve()).catch((error) => { formErrors.textContent = error.message; });
+}));
+window.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); collaboration?.undo(); return; }
+  if ((event.key === "Delete" || event.key === "Backspace") && !event.target.isContentEditable && !/^(TEXTAREA|SELECT|INPUT)$/.test(event.target.tagName)) { event.preventDefault(); deleteSelectedBlock(); }
+});
+sealButton.addEventListener("click", () => scheduleSeal().catch((error) => { setSaving(false); formErrors.textContent = error.message; }));
+cancelSealButton.addEventListener("click", () => cancelSealSchedule().catch((error) => { formErrors.textContent = error.message; }));
+document.querySelectorAll("[data-show-step]").forEach((button) => button.addEventListener("click", () => showStep(button.dataset.showStep)));
+$("#invite-collaborator").addEventListener("click", () => {
+  const input = $("#collaborator-email"); const email = input.value.trim().toLowerCase();
+  if (!email || !input.checkValidity()) return $("#collaborator-error").textContent = "Enter a valid email address.";
+  if (collaboratorList.some((item) => item.email === email)) return $("#collaborator-error").textContent = "That collaborator is already on the list.";
+  renderCollaborators([...collaboratorList, { email }]); input.value = ""; $("#collaborator-error").textContent = "Sending invitation…";
+  ensureDraft().then(sendPendingCollaborators).then(() => { $("#collaborator-error").textContent = ""; }).catch((error) => { $("#collaborator-error").textContent = error.message; });
+});
+window.addEventListener("beforeunload", (event) => {
+  if (leavingForSeal || !(collaboration?.pending.size || queuedText.size || draftCreationPromise || deliveryDirty || deliveryUnsaved || deliverySaveInFlight || mediaUploads)) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+setCollaborationStatus(collaborationStatus);
+updateUnlockMinimum();
+setInterval(updateUnlockMinimum, 30_000);
 renderPoster();
-loadCapsuleForEditing().catch(() => { formErrors.textContent = "Couldn't load this capsule. Please refresh and try again."; });
+if (editingCapsuleId) loadCapsule().catch((error) => { formErrors.textContent = error.message || "Couldn’t load this capsule."; });

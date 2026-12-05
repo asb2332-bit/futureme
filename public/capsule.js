@@ -37,7 +37,6 @@ function lockedActionsHTML(capsule, csrfToken) {
   return `<div class="owner-actions">
     <p class="eyebrow">${capsule.owner ? "Owned by your account" : "Shared with you"}</p>
     <div class="row">
-      <a class="btn sm quiet" href="/create.html?id=${encodeURIComponent(capsule.id)}">Edit capsule</a>
       ${capsule.owner ? `<form class="delete-capsule-form" action="${deleteAction}" method="post">
         <input type="hidden" name="authenticity_token" value="${esc(csrfToken)}">
         <button class="btn sm danger" type="submit">Delete capsule</button>
@@ -47,9 +46,10 @@ function lockedActionsHTML(capsule, csrfToken) {
 }
 
 function bindLockedActions() {
-  document.querySelector(".delete-capsule-form")?.addEventListener("submit", (event) => {
-    if (!window.confirm("Delete this capsule? This cannot be undone.")) event.preventDefault();
-  });
+  const form = document.querySelector(".delete-capsule-form");
+  if (!form) return;
+  form.addEventListener("submit", (event) => { event.preventDefault(); document.querySelector("#delete-capsule-confirm").showModal(); });
+  document.querySelector("#confirm-delete-capsule").onclick = () => form.submit();
 }
 
 function showLocked(capsule, csrfToken) {
@@ -137,11 +137,25 @@ function mediaType(block) {
   return "text";
 }
 
+function mediaManifest(capsule) {
+  const attachments = capsule.media_attachments;
+  if (Array.isArray(attachments)) return attachments;
+  return Object.values(attachments || {}).flat().filter((item) => item && Number.isInteger(item.id));
+}
+
 function mediaUrl(capsule, block, type) {
   if (block.url) return block.url;
+  if (Number.isInteger(block.attachment_id)) return mediaManifest(capsule).find((item) => item.id === block.attachment_id)?.url;
   if (type === "image") return block.image_url || capsule.image_urls?.[block.image_index];
   const urls = type === "audio" ? capsule.audio_url : capsule.video_url;
   return urls?.[block.media_index];
+}
+
+function collaborativeBlocks(design) {
+  if (design?.schema !== 2 || !design.blocks || typeof design.blocks !== "object") return null;
+  return Object.entries(design.blocks)
+    .filter(([id, block]) => block && block.visible !== false && design.deleted?.[id] !== true)
+    .sort(([, left], [, right]) => (left.z || 0) - (right.z || 0));
 }
 
 function mediaBlockHTML(capsule, block, number) {
@@ -165,46 +179,55 @@ function openedPosterHTML(capsule) {
   const design = capsule.design || {};
   const theme = Postal.themeOf(design);
   let html = `<div class="poster" data-font="${esc(theme.font)}" style="${Postal.posterStyle(theme)}">`;
-  if (!isHidden(design, "title")) {
-    html += `<div class="pb title" style="${Postal.blockStyle(Postal.blockOf(design, "title_block"))}">${esc(capsule.title)}</div>`;
+  const sharedBlocks = collaborativeBlocks(design);
+  if (sharedBlocks) {
+    const counts = { image: 0, audio: 0, video: 0 };
+    sharedBlocks.forEach(([id, block]) => {
+      const kind = block.kind;
+      if (kind === "title") html += `<div class="pb title" style="${Postal.blockStyle(block)}">${esc(design.title ?? capsule.title)}</div>`;
+      else if (kind === "message") html += `<div class="pb message" style="${Postal.blockStyle(block)}">${esc(capsule.message)}</div>`;
+      else {
+        const type = mediaType({ ...block, type: kind });
+        if (counts[type] !== undefined) counts[type] += 1;
+        html += mediaBlockHTML(capsule, { ...block, type: kind }, counts[type] || 0);
+      }
+    });
+    return `${html}</div>`;
   }
-  if (!isHidden(design, "message")) {
-    html += `<div class="pb message" style="${Postal.blockStyle(Postal.blockOf(design, "message_block"))}">${esc(capsule.message)}</div>`;
-  }
-
+  if (!isHidden(design, "title")) html += `<div class="pb title" style="${Postal.blockStyle(Postal.blockOf(design, "title_block"))}">${esc(capsule.title)}</div>`;
+  if (!isHidden(design, "message")) html += `<div class="pb message" style="${Postal.blockStyle(Postal.blockOf(design, "message_block"))}">${esc(capsule.message)}</div>`;
   const blocks = [...(design.sealed_blocks || [])];
-  if (design.audio_block && capsule.audio_url?.[0] && !blocks.some((block) => mediaType(block) === "audio" && block.media_index === 0)) {
-    blocks.push({ ...design.audio_block, type: "audio", media_index: 0 });
-  }
-  if (design.video_block && capsule.video_url?.[0] && !blocks.some((block) => mediaType(block) === "video" && block.media_index === 0)) {
-    blocks.push({ ...design.video_block, type: "video", media_index: 0 });
-  }
-
+  if (design.audio_block && capsule.audio_url?.[0] && !blocks.some((block) => mediaType(block) === "audio" && block.media_index === 0)) blocks.push({ ...design.audio_block, type: "audio", media_index: 0 });
+  if (design.video_block && capsule.video_url?.[0] && !blocks.some((block) => mediaType(block) === "video" && block.media_index === 0)) blocks.push({ ...design.video_block, type: "video", media_index: 0 });
   const counts = { image: 0, audio: 0, video: 0 };
-  blocks.forEach((block) => {
-    const type = mediaType(block);
-    if (counts[type] !== undefined) counts[type] += 1;
-    html += mediaBlockHTML(capsule, block, counts[type] || 0);
-  });
+  blocks.forEach((block) => { const type = mediaType(block); if (counts[type] !== undefined) counts[type] += 1; html += mediaBlockHTML(capsule, block, counts[type] || 0); });
   return `${html}</div>`;
 }
 
 function unplacedMediaHTML(capsule) {
   const design = capsule.design || {};
+  const sharedBlocks = collaborativeBlocks(design);
   const placed = { image: new Set(), audio: new Set(), video: new Set() };
-  (design.sealed_blocks || []).forEach((block) => {
-    const type = mediaType(block);
-    const src = mediaUrl(capsule, block, type);
-    if (placed[type] && src) placed[type].add(src);
-  });
+  if (sharedBlocks) {
+    sharedBlocks.forEach(([, block]) => { if (Number.isInteger(block.attachment_id)) placed[block.kind]?.add(block.attachment_id); });
+    const remaining = mediaManifest(capsule).filter((item) => !placed[item.kind]?.has(item.id));
+    if (!remaining.length) return "";
+    let html = '<section class="media-archive" aria-label="Capsule attachments"><h3>Also inside</h3>';
+    const images = remaining.filter((item) => item.kind === "image");
+    const audio = remaining.filter((item) => item.kind === "audio");
+    const video = remaining.filter((item) => item.kind === "video");
+    if (images.length) html += `<div class="capsule-images">${images.map((item, index) => `<img src="${esc(item.url)}" alt="Capsule photo ${index + 1}" loading="lazy">`).join("")}</div>`;
+    if (audio.length) html += `<div class="capsule-media">${audio.map((item) => `<audio src="${esc(item.url)}" controls preload="metadata"></audio>`).join("")}</div>`;
+    if (video.length) html += `<div class="capsule-media">${video.map((item) => `<video src="${esc(item.url)}" controls playsinline preload="metadata"></video>`).join("")}</div>`;
+    return `${html}</section>`;
+  }
+  (design.sealed_blocks || []).forEach((block) => { const type = mediaType(block); const src = mediaUrl(capsule, block, type); if (placed[type] && src) placed[type].add(src); });
   if (design.audio_block && capsule.audio_url?.[0]) placed.audio.add(capsule.audio_url[0]);
   if (design.video_block && capsule.video_url?.[0]) placed.video.add(capsule.video_url[0]);
-
   const images = (capsule.image_urls || []).filter((url) => !placed.image.has(url));
   const audio = (capsule.audio_url || []).filter((url) => !placed.audio.has(url));
   const video = (capsule.video_url || []).filter((url) => !placed.video.has(url));
   if (!images.length && !audio.length && !video.length) return "";
-
   let html = '<section class="media-archive" aria-label="Capsule attachments"><h3>Also inside</h3>';
   if (images.length) html += `<div class="capsule-images">${images.map((url, index) => `<img src="${esc(url)}" alt="Capsule photo ${index + 1}" loading="lazy">`).join("")}</div>`;
   if (audio.length) html += `<div class="capsule-media">${audio.map((url) => `<audio src="${esc(url)}" controls preload="metadata"></audio>`).join("")}</div>`;
@@ -231,7 +254,6 @@ function showOpened(capsule) {
         ${unplacedMediaHTML(capsule)}
         ${(capsule.documents || []).map(doc => `<p><a href="${esc(doc.url)}">${esc(doc.name)}</a></p>`).join("")}
         <div class="row">
-          ${capsule.owner ? `<a class="btn sm quiet" href="/create.html?id=${encodeURIComponent(capsule.id)}">Edit capsule</a>` : ""}
           <a class="btn primary" href="/create.html">Seal another</a>
         </div>
       </div>

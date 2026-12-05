@@ -1,0 +1,5 @@
+<main>
+  <h1>Collaborate on a FutureMe capsule</h1>
+  <p>You have been invited to edit a draft. Collaborators do not receive the sealed capsule unless added separately as recipients.</p>
+  <%= button_to "Accept invitation", collaborator_invitation_path(params[:id]), method: :post %>
+</main>
