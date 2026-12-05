@@ -12,6 +12,23 @@ function blockStyle(block) {
   };
 }
 
+function AudioPreview({ url }) {
+  const container = useRef(null);
+  useEffect(() => {
+    const pill = document.createElement("div");
+    pill.className = "pb audio";
+    pill.dataset.src = url;
+    pill.innerHTML = Postal.audioPillHTML();
+    container.current.replaceChildren(pill);
+    Postal.wireAudio(container.current);
+    return () => {
+      if (pill.classList.contains("playing")) Postal.stopAudio();
+      pill.remove();
+    };
+  }, [url]);
+  return <div ref={container} className="audio-preview" />;
+}
+
 function Handle({ direction, onStart }) {
   return <button type="button" contentEditable={false} className={`resize-handle resize-${direction}`} aria-label={`Resize ${direction}`} onPointerDown={(event) => onStart(event, "resize", direction)} />;
 }
@@ -148,7 +165,7 @@ function PosterIsland({ poster, messageText, selectedBlockId, mediaUrls = {}, on
     const selected = selectedBlockId === id;
     const media = block.kind === "image" ? <img src={url} alt="Capsule image" onLoad={(event) => onMediaMetadata(id, { aspectRatio: event.currentTarget.naturalWidth / event.currentTarget.naturalHeight })} /> :
       block.kind === "video" ? <video controls src={url} onPointerDown={(event) => event.stopPropagation()} onLoadedMetadata={(event) => onMediaMetadata(id, { aspectRatio: event.currentTarget.videoWidth / event.currentTarget.videoHeight })} /> :
-        <audio controls src={url} onPointerDown={(event) => event.stopPropagation()} />;
+        <AudioPreview url={url} />;
     return <div key={id} className={`poster-block sealed-block${block.kind === "image" ? " poster-image-block" : " poster-media-block"}${selected ? " selected" : ""}`} style={blockStyle(block)} onPointerDown={(event) => start(event, id, block)}>
       {media}{block.kind !== "image" && <button type="button" contentEditable={false} className="media-drag-handle" onPointerDown={(event) => start(event, id, block)}>Move</button>}{selected && handles(id, block)}
     </div>;

@@ -22,6 +22,7 @@ Rails.application.routes.draw do
     resource :session, only: :show
     resources :uploads, only: :create
     resources :capsules, only: %i[index create show update destroy] do
+      post "open", to: "capsules#open"
       get "media", to: "capsule_media#index"
       post "media", to: "capsule_media#create"
       delete "media/:id", to: "capsule_media#destroy", as: :medium

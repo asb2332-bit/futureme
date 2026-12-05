@@ -88,7 +88,7 @@ RSpec.describe 'Capsule recipients', type: :request do
     post api_capsules_path, params: { capsule: { title: 'Hello', message: 'Private', unlock_at: 1.day.from_now, recipient_emails: ['bad email'] } }, as: :json
     expect(response).to have_http_status(:unprocessable_entity)
     expect(Capsule.count).to eq(0)
-    capsule = owner.capsules.create!(title: 'Hello', message: 'Private', unlock_at: 1.day.from_now)
+    capsule = owner.capsules.create!(draft: true, title: 'Hello', message: 'Private', unlock_at: 1.day.from_now)
     capsule.recipients.create!(email: recipient.email_address)
     patch api_capsule_path(capsule), params: { capsule: { title: '', recipient_emails: [] } }, as: :json
     expect(response).to have_http_status(:unprocessable_entity)

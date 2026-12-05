@@ -292,7 +292,7 @@ end
 
 When('I remove the existing audio from the poster') do
   creation_step('design')
-  find('audio').find(:xpath, '..').find('.media-drag-handle').click
+  find('.audio-preview').find(:xpath, '..').find('.media-drag-handle').click
   find('body').send_keys(:delete)
 end
 
@@ -392,11 +392,11 @@ Then('the uploaded image is sealed') do
 end
 
 Then('I can play the selected audio') do
-  expect(page).to have_css('#poster-preview audio[controls]')
+  expect(page).to have_css('#poster-preview .audio-preview button.play')
 end
 
 Then('I see two selected audio previews') do
-  expect(page).to have_css('#poster-preview audio[controls]', count: 2)
+  expect(page).to have_css('#poster-preview .audio-preview button.play', count: 2)
 end
 
 Then('I see two selected video previews') do
@@ -431,4 +431,10 @@ end
 
 Then('I do not see {string}') do |text|
   retry_stale_browser_node { expect(page).not_to have_text(text) }
+end
+
+Then('I see {string} within the delivery review') do |title|
+  expect(page).to have_css('#review-title', text: title)
+  expect(page).to have_css('#review-collaborators', text: 'writer@example.com')
+  expect(page).to have_no_css('#review-date', text: 'Choose an unlock date')
 end

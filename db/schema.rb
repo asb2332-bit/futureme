@@ -115,6 +115,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_05_020000) do
     t.boolean "draft", default: false, null: false
     t.string "creation_request_id"
     t.datetime "seal_at"
+    t.datetime "opened_at"
     t.index ["seal_at"], name: "index_capsules_on_seal_at"
     t.index ["user_id", "creation_request_id"], name: "index_capsules_on_user_id_and_creation_request_id", unique: true, where: "(creation_request_id IS NOT NULL)"
     t.index ["user_id"], name: "index_capsules_on_user_id"

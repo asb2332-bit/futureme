@@ -462,3 +462,23 @@ body { margin: 0; }
 .confirmation-dialog h2 { margin-top: 0; }
 .confirmation-dialog p { color: var(--muted); }
 .confirmation-dialog form { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+
+/* Breaking the seal: the wax cracks and falls away before the poster slides out. */
+.big-env.breaking .wax { animation: crack .65s ease-in forwards; }
+@keyframes crack { 0% { transform: scale(1) rotate(0); } 30% { transform: scale(1.15) rotate(-8deg); } 100% { transform: scale(.4) rotate(25deg) translateY(60%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .big-env.breaking .wax { animation: none; opacity: 0; } }
+
+.create-app .create-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.create-app .creator-panel { min-width: 0; }
+.create-app .creator-panel .errors:empty { display: none; }
+
+.audio-preview { position: absolute; inset: 0; }
+.audio-preview .pb.audio { inset: 0; width: 100%; height: 100%; }
+
+.collaboration-presence { display: flex; min-height: 54px; align-items: center; gap: 12px; margin-bottom: 18px; padding: 9px 12px; border: 1px solid var(--rule); border-radius: 8px; background: rgba(255,254,250,.72); }
+.presence-copy { display: flex; min-width: 0; flex-direction: column; }
+.presence-copy strong { font-size: 13px; }
+.presence-invite { min-height: 44px; margin-left: auto; padding: 6px 10px; border: 1px solid var(--blue); border-radius: var(--radius); background: transparent; color: var(--blue); font-size: 12px; font-weight: 700; cursor: pointer; }
+.presence-invite:hover { background: #eef2f8; }
+
+.create-app [hidden] { display: none !important; }

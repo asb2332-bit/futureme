@@ -74,10 +74,8 @@
     const response = await driveRequest(endpoint + "?alt=media&supportsAllDrives=true", headers);
     const file = new File([await response.blob()], doc.name, { type: doc.mimeType });
     checkSize(file.name, file.size);
-    const selection = new DataTransfer();
-    selection.items.add(file);
-    input.files = selection.files;
-    input.dispatchEvent(new Event("change"));
+    if (input.disabled || !editingCapsuleId) throw new Error("Connect to the draft before adding media.");
+    await uploadMedia(type, file);
     finish("Added " + doc.name);
   }
 

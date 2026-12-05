@@ -98,6 +98,16 @@ function legacyPoster() {
 function mediaUrls() { return Object.fromEntries(mediaManifest.map((item) => [item.id, item.url])); }
 function renderPoster() {
   const value = poster();
+  const presetName = Object.keys(themePresets).find(name => Object.entries(themePresets[name]).every(([key, color]) => value.theme[key]?.toLowerCase() === color.toLowerCase()));
+  presetInput.value = presetName || "";
+  document.querySelectorAll("[data-swatch]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.swatch === presetName));
+    button.disabled = presetInput.disabled;
+  });
+  const layers = Object.entries(value.blocks).filter(([id, block]) => block.visible !== false && !value.deleted[id]);
+  $("#layers").replaceChildren(...layers.map(([id, block]) => new Option(block.text || block.kind, id)));
+  $("#layers").value = selectedBlockId;
+  $("#remove-layer").disabled = !collaboration?.synced || !selectedBlockId;
   window.PosterIsland.render(posterPreview, {
     poster: value, messageText, selectedBlockId, mediaUrls: mediaUrls(),
     onSelect: (id) => { selectedBlockId = id; renderPoster(); },
@@ -109,6 +119,10 @@ function renderPoster() {
     onInteractionEnd: () => collaboration?.stopCapturing(),
     onMediaMetadata: updateMediaMetadata
   });
+  $("#title-count").textContent = `${titleText.length} characters`;
+  const words = messageText.trim().split(/\s+/).filter(Boolean).length;
+  $("#message-count").textContent = `${words} ${words === 1 ? "word" : "words"}`;
+  updateReview();
   updateStepAvailability();
 }
 function inputFor(id) { return id === "title" ? titleInput : id === "message" ? messageInput : null; }
@@ -153,7 +167,7 @@ function updateBlock(id, changes) {
   renderPoster();
 }
 function updateText(id, text) {
-  if (id === "title") { titleText = text; titleInput.value = text; }
+  if (id === "title") { titleText = text; titleInput.value = text; scheduleDraftCreation(); }
   if (id === "message") { messageText = text; messageInput.value = text; }
   if (collaboration?.synced) collaboration.setText(id, text);
   else queuedText.set(id, text);
@@ -276,7 +290,14 @@ function scheduleManifestRefresh() {
 }
 function renderDocumentList(documents = []) {
   const list = $("#document-list"); list.replaceChildren();
-  documents.forEach((document) => { const row = document.createElement("li"); const link = document.createElement("a"); link.href = document.url; link.textContent = document.name; row.append(link); list.append(row); });
+  documents.forEach((attachment) => {
+    const row = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = attachment.url;
+    link.textContent = attachment.name;
+    row.append(link);
+    list.append(row);
+  });
 }
 function renderMediaManifest() {
   let list = $("#media-manifest");
@@ -354,9 +375,24 @@ function updateStepAvailability() {
   const next = $(".title-gated-next");
   next.dataset.disabled = String(missingTitle); next.tabIndex = missingTitle ? 0 : -1;
 }
+function updateReview() {
+  $("#review-title").textContent = titleText || "Untitled capsule";
+  $("#review-date").textContent = unlockAtInput.value ? new Date(unlockAtInput.value).toLocaleString() : "Choose an unlock date";
+  const current = poster();
+  const counts = {};
+  for (const [id, block] of Object.entries(current.blocks)) {
+    if (current.deleted[id] || block.visible === false || block.kind === "title") continue;
+    const kind = { text: "note", audio: "voice note", image: "photo" }[block.kind] || block.kind;
+    counts[kind] = (counts[kind] || 0) + 1;
+  }
+  $("#review-contents").textContent = Object.entries(counts).map(([kind, n]) => `${n} ${kind}${n === 1 ? "" : "s"}`).join(", ") || "Envelope only";
+  $("#review-recipients").textContent = window.capsuleRecipients?.emails().join(", ") || "No email recipients";
+  $("#review-collaborators").textContent = collaboratorList.map(item => item.email).join(", ") || "No collaborators";
+}
 function showStep(step) {
+  updateReview();
   if (step === "deliver" && !owner) step = "design";
-  if (step !== "write" && !titleText.trim()) return;
+  if (["design", "deliver"].includes(step) && !titleText.trim()) return;
   document.querySelectorAll("[data-step]").forEach((panel) => { panel.hidden = panel.dataset.step !== step; });
   document.querySelectorAll(".create-steps [data-show-step]").forEach((tab) => tab.dataset.showStep === step ? tab.setAttribute("aria-current", "step") : tab.removeAttribute("aria-current"));
 }
@@ -413,6 +449,7 @@ function setCollaborationStatus(status, detail) {
   const mediaReady = draft && Boolean(editingCapsuleId) && connected;
   [imageInput, audioInput, videoInput].forEach((input) => { input.disabled = !mediaReady; });
   setCollaborationControls(connected);
+  document.querySelectorAll("[data-swatch]").forEach(button => { button.disabled = !connected; });
   if (status === "connected" && collaboration?.synced) {
     if (queuedText.size) {
       const queued = [...queuedText]; queuedText.clear();
@@ -493,6 +530,7 @@ async function ensureDraft() {
     $("#cancel-edit").href = `/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`;
     enableCapsuleDeletion();
     startCollaboration();
+    if (collaboratorList.length) sendPendingCollaborators().catch(error => { $("#collaborator-error").textContent = error.message; });
     if (deliveryDirty) scheduleDeliverySave();
     return editingCapsuleId;
   })();
@@ -502,6 +540,7 @@ function hasExtraText() {
   return Object.values(poster().blocks).some((block) => block.kind === "text" && String(block.text || "").trim());
 }
 function scheduleDeliverySave() {
+  updateReview();
   deliveryDirty = true;
   clearTimeout(deliverySaveTimer);
   if (!editingCapsuleId || !owner) return;
@@ -551,15 +590,24 @@ async function sendPendingCollaborators() {
   if (collaboratorInvitationPromise) return collaboratorInvitationPromise;
   collaboratorInvitationPromise = (async () => {
     const session = await window.futuremeSession;
-    for (const collaborator of collaboratorList.filter((item) => !item.id)) {
-      const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/collaborators`, {
-        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: JSON.stringify({ email: collaborator.email })
-      });
-      if (!response.ok) throw new Error(`Couldn’t invite ${collaborator.email}.`);
-    }
-    if (collaboratorList.some((item) => !item.id)) {
-      const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}?editing=true`, { cache: "no-store" });
-      if (response.ok) renderCollaborators((await response.json()).collaborators || []);
+    let collaborator;
+    while ((collaborator = collaboratorList.find(item => !item.id))) {
+      collaborator.sending = true;
+      renderCollaborators(collaboratorList);
+      let result;
+      try {
+        const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/collaborators`, {
+          method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: JSON.stringify({ email: collaborator.email })
+        });
+        result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Couldn’t invite ${collaborator.email}.`);
+      } catch (error) {
+        collaborator.sending = false;
+        renderCollaborators(collaboratorList);
+        throw error;
+      }
+      renderCollaborators(collaboratorList.map(item => item === collaborator ? result : item));
+      $("#collaborator-error").textContent = "";
     }
   })();
   try { return await collaboratorInvitationPromise; } finally { collaboratorInvitationPromise = null; }
@@ -595,12 +643,15 @@ async function cancelSealSchedule() {
 
 function renderCollaborators(items) {
   collaboratorList = items;
+  $("#roster-summary").textContent = items.length ? `${items.length} ${items.length === 1 ? "collaborator" : "collaborators"} on this draft` : "Your draft";
+  updateReview();
   const list = $("#collaborator-list"); list.replaceChildren();
   items.forEach((collaborator) => {
     const row = document.createElement("li"); row.className = "recipient-chip";
     const label = document.createElement("span"); label.textContent = `${collaborator.email} (${collaborator.id ? (collaborator.accepted ? "accepted" : "invited") : "not sent"})`; row.append(label);
     if (owner) {
       const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "Remove"; remove.setAttribute("aria-label", `Remove collaborator ${collaborator.email}`);
+      remove.disabled = Boolean(collaborator.sending);
       remove.addEventListener("click", async () => {
         if (!collaborator.id) return renderCollaborators(collaboratorList.filter((item) => item !== collaborator));
         const session = await window.futuremeSession;
@@ -649,11 +700,15 @@ async function loadCapsule() {
   renderSealSchedule();
 }
 
+document.querySelectorAll("[data-swatch]").forEach(button => button.addEventListener("click", () => {
+  presetInput.value = button.dataset.swatch;
+  presetInput.dispatchEvent(new Event("change"));
+}));
 presetInput.addEventListener("change", () => { const preset = themePresets[presetInput.value]; updateTheme("background_color", preset.background_color); updateTheme("accent_color", preset.accent_color); });
 backgroundInput.addEventListener("input", () => updateTheme("background_color", backgroundInput.value));
 accentInput.addEventListener("input", () => updateTheme("accent_color", accentInput.value));
 fontInput.addEventListener("change", () => updateTheme("font", fontInput.value));
-titleInput.addEventListener("input", () => { updateText("title", titleInput.value); scheduleDraftCreation(); });
+titleInput.addEventListener("input", () => updateText("title", titleInput.value));
 messageInput.addEventListener("input", () => updateText("message", messageInput.value));
 [[titleInput, "title"], [messageInput, "message"]].forEach(([input, id]) => {
   input.addEventListener("compositionstart", () => composingInputs.add(id));
@@ -662,6 +717,18 @@ messageInput.addEventListener("input", () => updateText("message", messageInput.
     setTimeout(() => reconcileAfterComposition(id));
   });
 });
+$("#layers").addEventListener("change", event => { selectedBlockId = event.target.value; renderPoster(); });
+$("#remove-layer").addEventListener("click", deleteSelectedBlock);
+document.querySelectorAll("[data-plus-months]").forEach(button => button.addEventListener("click", () => {
+  if (unlockDateInput.disabled) return;
+  const date = new Date();
+  const day = date.getDate();
+  date.setDate(1);
+  date.setMonth(date.getMonth() + Number(button.dataset.plusMonths));
+  date.setDate(Math.min(day, new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()));
+  setUnlockAt(date);
+  scheduleDeliverySave();
+}));
 unlockDateInput.addEventListener("change", () => { populateUnlockTimes(); scheduleDeliverySave(); });
 unlockTimeInput.addEventListener("change", () => { syncUnlockAt(); scheduleDeliverySave(); });
 $("#delivery-recipients").addEventListener("click", () => setTimeout(scheduleDeliverySave));
@@ -670,12 +737,31 @@ remoteImageUrlInput.addEventListener("keydown", (event) => { if (event.key === "
 $("#add-message-block").addEventListener("click", addTextBlock);
 $("#make-title-block").addEventListener("click", makeSelectedTextTitle);
 $("#restore-title-block").addEventListener("click", restoreTitleBlock);
+async function addMediaFiles(files, expectedKind) {
+  if (!files.length) return;
+  if (!collaboration?.synced) throw new Error("Connect to the draft before adding media.");
+  const kinds = files.map(file => file.type.split("/")[0]);
+  if (kinds.some(kind => !["image", "audio", "video"].includes(kind) || (expectedKind && kind !== expectedKind))) {
+    throw new Error("Choose an image, audio file, or video.");
+  }
+  if (exceedsCapsuleLimit(files)) throw new Error("Uploaded media must be 2 MB or smaller in total.");
+  for (const [index, file] of files.entries()) await uploadMedia(kinds[index], file);
+}
+
 [[imageInput, "image"], [audioInput, "audio"], [videoInput, "video"]].forEach(([input, kind]) => input.addEventListener("change", () => {
-  const files = Array.from(input.files); input.value = "";
-  if (files.some((file) => !file.type.startsWith(`${kind}/`))) { formErrors.textContent = `${kind[0].toUpperCase()}${kind.slice(1)} files only.`; return; }
-  if (files.some((file) => file.size > 2 * 1024 * 1024)) { formErrors.textContent = "Each file must be 2 MB or smaller."; return; }
-  files.reduce((pending, file) => pending.then(() => uploadMedia(kind, file)), Promise.resolve()).catch((error) => { formErrors.textContent = error.message; });
+  const files = Array.from(input.files);
+  input.value = "";
+  addMediaFiles(files, kind).catch(error => { formErrors.textContent = error.message; });
 }));
+const stage = $(".stage");
+stage.addEventListener("dragover", event => {
+  if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+});
+stage.addEventListener("drop", event => {
+  if (!event.dataTransfer.files.length) return;
+  event.preventDefault();
+  addMediaFiles(Array.from(event.dataTransfer.files)).catch(error => { formErrors.textContent = error.message; });
+});
 window.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); collaboration?.undo(); return; }
   if ((event.key === "Delete" || event.key === "Backspace") && !event.target.isContentEditable && !/^(TEXTAREA|SELECT|INPUT)$/.test(event.target.tagName)) { event.preventDefault(); deleteSelectedBlock(); }
@@ -688,10 +774,14 @@ $("#invite-collaborator").addEventListener("click", () => {
   if (!email || !input.checkValidity()) return $("#collaborator-error").textContent = "Enter a valid email address.";
   if (collaboratorList.some((item) => item.email === email)) return $("#collaborator-error").textContent = "That collaborator is already on the list.";
   renderCollaborators([...collaboratorList, { email }]); input.value = ""; $("#collaborator-error").textContent = "Sending invitation…";
+  if (!editingCapsuleId && !titleText.trim()) {
+    $("#collaborator-error").textContent = "Invitation queued until you enter a title.";
+    return;
+  }
   ensureDraft().then(sendPendingCollaborators).then(() => { $("#collaborator-error").textContent = ""; }).catch((error) => { $("#collaborator-error").textContent = error.message; });
 });
 window.addEventListener("beforeunload", (event) => {
-  if (leavingForSeal || !(collaboration?.pending.size || queuedText.size || draftCreationPromise || deliveryDirty || deliveryUnsaved || deliverySaveInFlight || mediaUploads)) return;
+  if (leavingForSeal || !(collaboration?.pending.size || queuedText.size || draftCreationPromise || collaboratorInvitationPromise || collaboratorList.some(item => !item.id) || deliveryDirty || deliveryUnsaved || deliverySaveInFlight || mediaUploads)) return;
   event.preventDefault();
   event.returnValue = "";
 });

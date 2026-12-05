@@ -3,7 +3,7 @@ class Api::CapsulesController < ApplicationController
 
   before_action :require_login
 
-  before_action :set_capsule, only: %i[show update destroy schedule_seal cancel_seal]
+  before_action :set_capsule, only: %i[show open update destroy schedule_seal cancel_seal]
 
   def index
     capsules = accessible_capsules.order(created_at: :desc)
@@ -93,6 +93,13 @@ class Api::CapsulesController < ApplicationController
     end
 
     render json: capsule_data
+  end
+
+  def open
+    return head :forbidden if @capsule.draft? || @capsule.locked?
+
+    @capsule.with_lock { @capsule.update!(opened_at: Time.current) unless @capsule.opened_at }
+    render json: capsule_json(@capsule, include_message: true)
   end
 
   def schedule_seal
@@ -198,7 +205,7 @@ class Api::CapsulesController < ApplicationController
 
   def set_capsule
     capsule_id = params[:id] || params[:capsule_id]
-    scope = action_name == "destroy" ? current_user.capsules : accessible_capsules
+    scope = %w[destroy open].include?(action_name) ? current_user.capsules : accessible_capsules
     @capsule = scope.find_by(id: capsule_id)
     if !@capsule && action_name == "show"
       @capsule = Capsule.joins(:recipients).where(capsule_recipients: { email: current_user.email_address, id: Array(session[:verified_capsule_recipient_ids]) }).find_by(id: capsule_id)
@@ -280,6 +287,8 @@ class Api::CapsulesController < ApplicationController
       contents: { notes: Array(capsule.design["sealed_blocks"]).count { |block| block.is_a?(Hash) && block["text"].present? }, photos: capsule.images.count + Array(capsule.design["remote_image_urls"]).size, audio: capsule.audio.count, video: capsule.video.count },
       title: capsule.title,
       unlock_at: capsule.unlock_at,
+      opened: capsule.opened_at.present?,
+      opened_at: capsule.opened_at,
       seal_at: capsule.seal_at,
       created_at: capsule.created_at,
       locked: !unlocked,
