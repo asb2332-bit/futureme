@@ -330,6 +330,7 @@ class Api::CapsulesController < ApplicationController
   def public_design(design)
     {
       "theme" => design.fetch("theme", {}),
+      "icon_block" => design.fetch("icon_block", {}),
       "title_block" => design.fetch("title_block", {}),
       "message_block" => design.fetch("message_block", {}),
       "audio_block" => design.fetch("audio_block", nil),

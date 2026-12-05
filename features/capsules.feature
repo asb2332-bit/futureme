@@ -9,6 +9,7 @@ Feature: Time capsules
   Scenario: Require a title before continuing
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     Then I cannot continue without a title
     When I fill in the title field with "A memory"
     Then I can continue to design
@@ -18,12 +19,14 @@ Feature: Time capsules
   Scenario: Manage delivery recipients
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "Shared capsule"
     Then I can manage delivery recipients
 
   Scenario: Save and reopen recipient addresses
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in "Title" with "Shared capsule"
     And I fill in "Message" with "Private message"
     And I fill in "Unlock at" with a date one day from now
@@ -35,6 +38,7 @@ Feature: Time capsules
   Scenario: Keep the message while moving between creation steps
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I write a title and message in the creation form
     And I move through the creation steps
     Then the creation form retains the title and message
@@ -49,6 +53,7 @@ Feature: Time capsules
     Given I already have 5 capsules
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in "Title" with "Sixth capsule"
     And I fill in "Message" with "This should not be created."
     And I fill in "Unlock at" with a date one day from now
@@ -58,6 +63,7 @@ Feature: Time capsules
   Scenario: Create a future capsule
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in "Title" with "Graduation day"
     And I fill in "Message" with "I am proud of how far you have come."
     And I fill in "Unlock at" with a date one day from now
@@ -68,6 +74,7 @@ Feature: Time capsules
   Scenario: Create a customized poster capsule
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "My custom poster"
     And I choose "Night" from "Theme"
     And I add a message block
@@ -83,6 +90,7 @@ Feature: Time capsules
   Scenario: Edit, transform, undo, and select poster blocks
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "A poster"
     And I add a message block
     And I fill in "Message block 1" with "A movable note"
@@ -101,6 +109,7 @@ Feature: Time capsules
   Scenario: Round-trip a poster design through create, edit, save, and reopen
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "Round-trip poster"
     And I choose "Night" from "Theme"
     And I add a message block
@@ -124,6 +133,7 @@ Feature: Time capsules
   Scenario: Make a text block the title
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "Initial title"
     And I add a message block
     And I fill in "Message block 1" with "A better title"
@@ -136,6 +146,7 @@ Feature: Time capsules
   Scenario: Create a capsule with an added message block
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in "Title" with "Message blocks work"
     And I add a message block
     And I fill in "Message block 1" with "This is the message"
@@ -146,6 +157,7 @@ Feature: Time capsules
   Scenario: Create a capsule with a linked image
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "My image capsule"
     And I fill in "Image URL" with "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee"
     And I press Enter in "Image URL"
@@ -159,6 +171,7 @@ Feature: Time capsules
   Scenario: Create a capsule with an uploaded image
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "My uploaded image capsule"
     And I attach an image file
     And I fill in "Title" with "My uploaded image capsule"
@@ -171,6 +184,7 @@ Feature: Time capsules
   Scenario: Create a capsule with audio
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "My audio capsule"
     And I attach an audio file
     Then I can play the selected audio
@@ -183,6 +197,7 @@ Feature: Time capsules
   Scenario: Create a capsule with repeated audio and video files
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "My media capsule"
     And I attach an audio file
     And I attach an audio file
@@ -199,6 +214,7 @@ Feature: Time capsules
   Scenario: Remove a linked image before sealing
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     And I fill in the title field with "No image capsule"
     And I fill in "Image URL" with "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee"
     And I press Enter in "Image URL"
@@ -330,4 +346,5 @@ Feature: Time capsules
   Scenario: Reject an invalid capsule
     When I visit FutureMe
     And I visit the new capsule page
+    And I click "Continue alone"
     Then I cannot continue without a title

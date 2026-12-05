@@ -1,12 +1,13 @@
 import * as Y from "yjs";
 
-const DEFAULT_THEME = { background_color: "#E3E7DF", accent_color: "#202923", font: "sans" };
+const DEFAULT_THEME = { background_color: "#E3E7DF", accent_color: "#202923", font: "sans", icon: "⏳" };
 const DEFAULT_BLOCKS = {
+  icon: { x: 82, y: 8, width: 10, height: 12, rotation: 0 },
   title: { x: 8, y: 10, width: 72, height: 16, rotation: 0 },
   message: { x: 8, y: 36, width: 84, height: 38, rotation: 0 }
 };
 const BLOCK_KEYS = new Set(["kind", "x", "y", "width", "height", "rotation", "aspect_ratio", "visible", "z", "text", "attachment_id", "image_url"]);
-const KINDS = new Set(["title", "message", "text", "image", "audio", "video"]);
+const KINDS = new Set(["title", "message", "icon", "text", "image", "audio", "video"]);
 const FONTS = new Set(["sans", "serif", "mono", "display"]);
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$/;
 const bytes = (value) => Buffer.byteLength(value, "utf8");
@@ -22,7 +23,7 @@ function text(value) {
 export function createPosterState(capsule) {
   const design = capsule.design || {};
   // Do not silently migrate unknown old designs or legacy attachment indexes.
-  const allowed = new Set(["theme", "title_block", "message_block", "audio_block", "video_block", "hidden_blocks", "sealed_blocks"]);
+  const allowed = new Set(["theme", "icon_block", "title_block", "message_block", "audio_block", "video_block", "hidden_blocks", "sealed_blocks"]);
   if (Object.keys(design).some((key) => !allowed.has(key)) || design.audio_block || design.video_block || (design.sealed_blocks || []).some((block) => block.image_index !== undefined || block.media_index !== undefined)) invalid();
   const doc = new Y.Doc();
   doc.getText("message").insert(0, capsule.message || "");
@@ -40,7 +41,7 @@ export function createPosterState(capsule) {
     for (const [key, value] of Object.entries(attrs)) block.set(key, key === "text" ? text(value) : value);
     blocks.set(id, block);
   };
-  for (const [index, id] of ["title", "message"].entries()) {
+  for (const [index, id] of ["title", "message", "icon"].entries()) {
     add(id, { ...DEFAULT_BLOCKS[id], ...(design[`${id}_block`] || {}), kind: id, visible: !(design.hidden_blocks || []).includes(id), z: index });
   }
   for (const [index, legacy] of (design.sealed_blocks || []).entries()) {
@@ -60,8 +61,9 @@ export function validatePoster(doc, options) {
   const title = poster.get("title"), theme = poster.get("theme"), blocks = poster.get("blocks"), deleted = poster.get("deleted");
   if (!plainText(message) || !plainText(title) || !(theme instanceof Y.Map) || !(blocks instanceof Y.Map) || !(deleted instanceof Y.Map)) invalid();
   if (bytes(message.toString()) > options.maxMessageBytes || bytes(title.toString()) > options.maxMessageBytes) invalid();
-  if (theme.size !== 3 || [...theme.keys()].some((key) => !Object.hasOwn(DEFAULT_THEME, key))) invalid();
+  if ([...theme.keys()].some((key) => !Object.hasOwn(DEFAULT_THEME, key))) invalid();
   for (const name of ["background_color", "accent_color"]) if (typeof theme.get(name) !== "string" || !/^#[0-9a-f]{6}$/i.test(theme.get(name))) invalid();
+  if (theme.has("icon") && (typeof theme.get("icon") !== "string" || bytes(theme.get("icon")) > 64)) invalid();
   if (!FONTS.has(theme.get("font"))) invalid();
   if (blocks.size > 500 || deleted.size > 500) invalid();
   for (const [id, value] of deleted) if (!idPattern.test(id) || value !== true || id === "title" || id === "message" || !blocks.has(id)) invalid();
@@ -69,7 +71,7 @@ export function validatePoster(doc, options) {
   for (const [id, block] of blocks) {
     if (!idPattern.test(id) || !(block instanceof Y.Map) || [...block.keys()].some((key) => !BLOCK_KEYS.has(key))) invalid();
     const kind = block.get("kind");
-    if (!KINDS.has(kind) || (id === "title") !== (kind === "title") || (id === "message") !== (kind === "message")) invalid();
+    if (!KINDS.has(kind) || (id === "icon") !== (kind === "icon") || (id === "title") !== (kind === "title") || (id === "message") !== (kind === "message")) invalid();
     for (const key of ["x", "y", "width", "height", "rotation", "z"]) {
       const value = block.get(key);
       if (typeof value !== "number" || !Number.isFinite(value)) invalid();
@@ -102,7 +104,7 @@ export function validatePoster(doc, options) {
 export function projectPoster(poster) {
   const visible = poster.blocks.filter((block) => !poster.deleted.has(block.id) && block.visible);
   const fixed = (id) => { const { id: ignored, kind, visible, z, ...geometry } = poster.blocks.find((block) => block.id === id); return geometry; };
-  const extra = visible.filter((block) => block.id !== "title" && block.id !== "message").map(({ kind, visible, z, ...block }) => ({ ...block, ...(kind === "text" ? { kind: "message" } : { media_type: kind }), z }));
+  const extra = visible.filter((block) => !["title", "message", "icon"].includes(block.id)).map(({ kind, visible, z, ...block }) => ({ ...block, ...(kind === "text" ? { kind: "message" } : { media_type: kind }), z }));
   const blocks = Object.fromEntries(poster.blocks.map(({ id, ...block }) => [id, block]));
-  return { schema: 2, blocks, deleted: Object.fromEntries([...poster.deleted].map((id) => [id, true])), theme: poster.theme, title_block: fixed("title"), message_block: fixed("message"), audio_block: null, video_block: null, hidden_blocks: poster.blocks.filter((block) => ["title", "message"].includes(block.id) && !block.visible).map((block) => block.id), sealed_blocks: extra };
+  return { schema: 2, blocks, deleted: Object.fromEntries([...poster.deleted].map((id) => [id, true])), theme: poster.theme, ...(poster.blocks.some(block => block.id === "icon") ? { icon_block: fixed("icon") } : {}), title_block: fixed("title"), message_block: fixed("message"), audio_block: null, video_block: null, hidden_blocks: poster.blocks.filter((block) => ["title", "message"].includes(block.id) && !block.visible).map((block) => block.id), sealed_blocks: extra };
 }

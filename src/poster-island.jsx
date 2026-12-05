@@ -42,7 +42,7 @@ function selectionOffsets(element) {
   return { start: offset(selection.anchorNode, selection.anchorOffset), end: offset(selection.focusNode, selection.focusOffset) };
 }
 
-function PosterIsland({ poster, messageText, selectedBlockId, mediaUrls = {}, onSelect, onBlockChange, onTextChange, onTextCompositionStart, onTextCompositionEnd, onInteractionStart, onInteractionEnd, onMediaMetadata }) {
+function PosterIsland({ poster, previewEditor, messageText, selectedBlockId, mediaUrls = {}, onSelect, onBlockChange, onTextChange, onTextCompositionStart, onTextCompositionEnd, onInteractionStart, onInteractionEnd, onMediaMetadata }) {
   const canvasRef = useRef(null);
   const interactionRef = useRef(null);
   const composingBlocksRef = useRef(new Map());
@@ -139,7 +139,7 @@ function PosterIsland({ poster, messageText, selectedBlockId, mediaUrls = {}, on
     const label = block.kind === "title" ? "Title" : block.kind === "message" ? "Message" : "Text block";
     const composing = composingBlocksRef.current.get(id);
     const displayText = composing?.text ?? text;
-    return <div key={id} className={`poster-block sealed-block poster-${block.kind}-block${selected ? " selected" : ""}`} style={blockStyle(block)} aria-label={label} data-block-id={id}
+    return <div key={id} className={`pb ${block.kind === "text" ? "note" : block.kind} poster-block sealed-block poster-${block.kind}-block${selected ? " selected" : ""}`} style={blockStyle(block)} aria-label={label} data-block-id={id}
       contentEditable={false} suppressContentEditableWarning
       onPointerDown={(event) => { if (!event.currentTarget.isContentEditable) start(event, id, block); else onSelect(id); }}
       onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.contentEditable = "true"; event.currentTarget.focus(); }}
@@ -166,14 +166,21 @@ function PosterIsland({ poster, messageText, selectedBlockId, mediaUrls = {}, on
     const media = block.kind === "image" ? <img src={url} alt="Capsule image" onLoad={(event) => onMediaMetadata(id, { aspectRatio: event.currentTarget.naturalWidth / event.currentTarget.naturalHeight })} /> :
       block.kind === "video" ? <video controls src={url} onPointerDown={(event) => event.stopPropagation()} onLoadedMetadata={(event) => onMediaMetadata(id, { aspectRatio: event.currentTarget.videoWidth / event.currentTarget.videoHeight })} /> :
         <AudioPreview url={url} />;
-    return <div key={id} className={`poster-block sealed-block${block.kind === "image" ? " poster-image-block" : " poster-media-block"}${selected ? " selected" : ""}`} style={blockStyle(block)} onPointerDown={(event) => start(event, id, block)}>
+    return <div key={id} className={`poster-block sealed-block${block.kind === "image" ? " pb photo poster-image-block" : " poster-media-block"}${selected ? " selected" : ""}`} style={blockStyle(block)} onPointerDown={(event) => start(event, id, block)}>
       {media}{block.kind !== "image" && <button type="button" contentEditable={false} className="media-drag-handle" onPointerDown={(event) => start(event, id, block)}>Move</button>}{selected && handles(id, block)}
     </div>;
   };
 
   const blocks = Object.entries(poster.blocks || {}).filter(([id, block]) => block.visible !== false && !poster.deleted?.[id]).sort(([, left], [, right]) => (left.z || 0) - (right.z || 0));
   return <div ref={canvasRef} className="poster editor-canvas" aria-label="Capsule poster canvas" tabIndex="0" style={{ backgroundColor: poster.theme.background_color, color: poster.theme.accent_color }} data-font={poster.theme.font}>
-    {blocks.map(([id, block]) => ["title", "message", "text"].includes(block.kind) ? textBlock(id, block.kind === "title" ? poster.title : block.kind === "message" ? messageText : block.text, block) : mediaBlock(id, block))}
+    {blocks.map(([id, block]) => block.kind === "icon" ?
+      <div key={id} className={`poster-block pb icon${selectedBlockId === id ? " selected" : ""}`} aria-label="Icon" style={blockStyle(block)} onPointerDown={event => start(event, id, block)}>
+        {poster.theme.icon ?? "⏳"}{selectedBlockId === id && handles(id, block)}
+      </div> : ["title", "message", "text"].includes(block.kind) ? textBlock(id, block.kind === "title" ? poster.title : block.kind === "message" ? messageText : block.text, block) : mediaBlock(id, block))}
+    {previewEditor && poster.blocks.message.visible !== false && <div aria-hidden="true" className="remote-selection-frame" style={{ ...blockStyle(poster.blocks.message), "--remote-color": previewEditor.color, zIndex: 100001 }}>
+      <span className="remote-selection-label">{previewEditor.email} · preview</span>
+      <span className="remote-cursor"><span className="remote-cursor-pointer">➤</span><span className="remote-cursor-label">{previewEditor.email}</span></span>
+    </div>}
   </div>;
 }
 

@@ -238,9 +238,11 @@ function openedPosterHTML(capsule) {
   const sharedBlocks = collaborativeBlocks(design);
   if (sharedBlocks) {
     const counts = { image: 0, audio: 0, video: 0 };
+    if (!design.blocks.icon) html += `<div class="pb icon" style="${Postal.blockStyle(Postal.blockOf(design, "icon_block"))}">${esc(theme.icon)}</div>`;
     sharedBlocks.forEach(([id, block]) => {
       const kind = block.kind;
       if (kind === "title") html += `<div class="pb title" style="${Postal.blockStyle(block)}">${esc(design.title ?? capsule.title)}</div>`;
+      else if (kind === "icon") html += `<div class="pb icon" style="${Postal.blockStyle(block)}">${esc(theme.icon)}</div>`;
       else if (kind === "message") html += `<div class="pb message" style="${Postal.blockStyle(block)}">${esc(capsule.message)}</div>`;
       else {
         const type = mediaType({ ...block, type: kind });
@@ -250,6 +252,7 @@ function openedPosterHTML(capsule) {
     });
     return `${html}</div>`;
   }
+  html += `<div class="pb icon" style="${Postal.blockStyle(Postal.blockOf(design, "icon_block"))}">${esc(theme.icon)}</div>`;
   if (!isHidden(design, "title")) html += `<div class="pb title" style="${Postal.blockStyle(Postal.blockOf(design, "title_block"))}">${esc(capsule.title)}</div>`;
   if (!isHidden(design, "message")) html += `<div class="pb message" style="${Postal.blockStyle(Postal.blockOf(design, "message_block"))}">${esc(capsule.message)}</div>`;
   const blocks = [...(design.sealed_blocks || [])];

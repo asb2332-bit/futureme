@@ -435,6 +435,6 @@ end
 
 Then('I see {string} within the delivery review') do |title|
   expect(page).to have_css('#review-title', text: title)
-  expect(page).to have_css('#review-collaborators', text: 'writer@example.com')
+  expect(page).to have_css('#review-collaborator-list', text: 'writer@example.com')
   expect(page).to have_no_css('#review-date', text: 'Choose an unlock date')
 end

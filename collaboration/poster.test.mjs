@@ -32,3 +32,16 @@ test("rejects unknown poster keys and non-HTTPS media", () => {
   assert.throws(() => validatePoster(doc, options));
   doc.destroy();
 });
+
+test("preserves older shared drafts and projects custom icons onto envelopes", () => {
+  const doc = createPosterState({ title: "Letter", design: { theme: { icon: "★" }, icon_block: { x: 25 } } });
+  const design = projectPoster(validatePoster(doc, options));
+  assert.equal(design.theme.icon, "★");
+  assert.equal(design.icon_block.x, 25);
+  assert.deepEqual(design.sealed_blocks, []);
+  const poster = doc.getMap("poster");
+  poster.get("theme").delete("icon");
+  poster.get("blocks").delete("icon");
+  assert.doesNotThrow(() => validatePoster(doc, options));
+  doc.destroy();
+});

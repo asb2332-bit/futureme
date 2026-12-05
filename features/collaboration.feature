@@ -24,14 +24,14 @@ Feature: Live draft collaboration
     Given I am a registered user who is logged in
     When I visit FutureMe
     And I visit the new capsule page
-    And I click "Collaborate"
-    And I fill in "Collaborator email" with "writer@example.com"
+    Then I see "Create it together."
+    When I fill in "Collaborator email" with "writer@example.com"
     And I click "Add collaborator"
     Then I see "Invitation queued until you enter a title."
-    When I click "Continue to Write →"
+    When I click "Next: Write"
     And I fill in the title field with "Group letter"
     And I click "Collaborate"
-    Then I see "writer@example.com (invited)"
+    Then I see "Invited"
     When I click "Design"
     And I attach an audio file
     Then I can play the selected audio
