@@ -17,16 +17,10 @@ RSpec.describe "Capsule media", type: :request do
     capsule.capsule_editor_leases.create!(user: user, connection_id: SecureRandom.uuid, expires_at: 1.minute.from_now)
   end
 
-  it "requires an active lease to add media, then returns the shared manifest" do
+  it "lets the owner add media without a collaboration lease" do
     login(owner)
     capsule.capsule_editor_leases.create!(user: owner, connection_id: SecureRandom.uuid, expires_at: 1.minute.ago)
 
-    expect {
-      post api_capsule_media_path(capsule), params: { kind: "image", file: image }
-    }.not_to change(ActiveStorage::Attachment, :count)
-    expect(response).to have_http_status(:forbidden)
-
-    grant_lease
     post api_capsule_media_path(capsule), params: { kind: "image", file: image }
 
     expect(response).to have_http_status(:created)
@@ -138,7 +132,7 @@ RSpec.describe "Capsule media", type: :request do
     patch api_capsule_path(capsule), params: { capsule: { unlock_at: 1.day.from_now, lock_version: version } }, as: :json
     expect(response).to have_http_status(:ok)
 
-    post "/api/capsules/#{capsule.id}/seal_schedule", as: :json
+    post "/api/capsules/#{capsule.id}/seal_schedule", params: { seal_at: 1.hour.from_now.iso8601 }, as: :json
     expect(response).to have_http_status(:ok)
     capsule.reload.update!(seal_at: 1.second.ago)
     DueCapsuleSealer.run_once

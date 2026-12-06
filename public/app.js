@@ -4,12 +4,16 @@ const capsuleSearch = document.querySelector("#capsule-search");
 const statusButtons = document.querySelectorAll("[data-capsule-status]");
 const resultCount = document.querySelector("#capsule-result-count");
 const capsulesUrl = "/api/capsules";
+const deleteDialog = document.querySelector("#delete-capsule-dialog");
+const deleteDialogMessage = document.querySelector("#delete-capsule-message");
+const confirmDeleteCapsule = document.querySelector("#confirm-delete-capsule");
 const { esc, plural, time } = Postal;
 let refreshTimer;
 let allCapsules = [];
 let capsuleQuery = "";
 let capsuleStatus = "all";
 let capsulesLoadState = "loading";
+let capsulePendingDeletion;
 
 function isLocked(capsule) {
   return time(capsule.unlock_at) > Date.now();
@@ -30,6 +34,9 @@ function isReady(capsule) {
   return !isLocked(capsule) && !capsule.opened;
 }
 
+function deleteCapsuleButton(capsule) {
+  return capsule.owner ? `<button type="button" class="btn danger capsule-delete" data-delete-capsule="${capsule.id}">Delete capsule</button>` : "";
+}
 function envelopeHTML(capsule) {
   const locked = isLocked(capsule);
   const ready = isReady(capsule);
@@ -39,10 +46,18 @@ function envelopeHTML(capsule) {
   const label = locked ? "OPENS" : ready ? "READY" : "OPENED";
   const postmarkDate = locked || ready ? capsule.unlock_at : capsule.opened_at || capsule.unlock_at;
 
-  return `<li><a class="env${locked || ready ? "" : " open"}" href="/capsule.html?id=${encodeURIComponent(capsule.id)}">
+  return `<li class="capsule-card"><a class="env${locked || ready ? "" : " open"}" href="/capsule.html?id=${encodeURIComponent(capsule.id)}">
     <div class="meta"><span class="eyebrow">${esc(Postal.capsuleNumber(capsule))}</span><h3>${esc(capsule.title)}</h3>${chip}<span class="inside">Inside: ${esc(Postal.insideText(capsule.contents))}</span></div>
     <div class="right">${Postal.postmarkHTML(postmarkDate, label, locked)}${Postal.stampHTML(capsule)}</div>
-  </a></li>`;
+  </a>${deleteCapsuleButton(capsule)}</li>`;
+}
+
+function draftEnvelopeHTML(capsule) {
+  const status = capsule.owner ? "Ready to edit" : "Shared with you";
+  return `<li class="capsule-card"><a class="env" href="/create.html?id=${encodeURIComponent(capsule.id)}">
+    <div class="meta"><span class="eyebrow">${esc(Postal.capsuleNumber(capsule))}</span><h3>${esc(capsule.title)}</h3><span class="chip open">${Postal.openSvg}${status}</span><span class="inside">Inside: ${esc(Postal.insideText(capsule.contents))}</span></div>
+    <div class="right">${Postal.postmarkHTML(capsule.created_at, "DRAFT")}${Postal.stampHTML(capsule)}</div>
+  </a>${deleteCapsuleButton(capsule)}</li>`;
 }
 
 function emptyStateHTML() {
@@ -127,7 +142,7 @@ function showCapsules(capsuleList) {
   const ready = capsuleList.filter(isReady).sort((a, b) => time(a.unlock_at) - time(b.unlock_at));
   const opened = capsuleList.filter((c) => !isLocked(c) && c.opened)
     .sort((a, b) => time(b.opened_at || b.unlock_at) - time(a.opened_at || a.unlock_at));
-  let html = drafts.length ? `<h2>Drafts</h2><ul>${drafts.map(c => `<li><a href="/create.html?id=${encodeURIComponent(c.id)}">${esc(c.title)}</a> · ${c.owner ? "Your draft" : "Shared with you"}</li>`).join("")}</ul>` : "";
+  let html = drafts.length ? `<div class="sec-head"><h2>Drafts</h2><span class="eyebrow">${plural(drafts.length, "draft")}</span></div><ol class="timeline">${drafts.map(draftEnvelopeHTML).join("")}</ol>` : "";
 
   if (ready.length) {
     html += `<div class="sec-head"><h2>Ready to open</h2><span class="eyebrow">${plural(ready.length, "unopened capsule")}</span></div>`;
@@ -177,13 +192,34 @@ statusButtons.forEach((button) => button.addEventListener("click", () => {
   renderCapsules();
 }));
 
-capsulesContainer.addEventListener("click", (event) => {
+capsulesContainer.addEventListener("click", async (event) => {
+  const deleteButton = event.target.closest("[data-delete-capsule]");
+  if (deleteButton) {
+    capsulePendingDeletion = allCapsules.find((item) => String(item.id) === deleteButton.dataset.deleteCapsule);
+    if (!capsulePendingDeletion) return;
+    deleteDialogMessage.textContent = `Delete “${capsulePendingDeletion.title}”? This cannot be undone.`;
+    deleteDialog.showModal();
+    return;
+  }
   if (!event.target.closest("#clear-capsule-search")) return;
   capsuleSearch.value = "";
   capsuleQuery = "";
   setStatusFilter("all");
   renderCapsules();
   capsuleSearch.focus();
+});
+
+confirmDeleteCapsule.addEventListener("click", async () => {
+  const capsule = capsulePendingDeletion;
+  if (!capsule) return;
+  confirmDeleteCapsule.disabled = true;
+  const session = await window.futuremeSession;
+  const response = await fetch(`${capsulesUrl}/${encodeURIComponent(capsule.id)}`, { method: "DELETE", headers: { "X-CSRF-Token": session.csrf_token } });
+  confirmDeleteCapsule.disabled = false;
+  if (!response.ok) return;
+  deleteDialog.close();
+  capsulePendingDeletion = undefined;
+  loadCapsules();
 });
 
 showHero();

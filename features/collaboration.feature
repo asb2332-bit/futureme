@@ -20,17 +20,14 @@ Feature: Live draft collaboration
     When the owner adds a recipient and seals the shared draft
     Then the sealed capsule sends the recipient output
 
-  Scenario: Invite someone before naming a capsule
+  Scenario: Invite someone after writing a title
     Given I am a registered user who is logged in
     When I visit FutureMe
     And I visit the new capsule page
-    Then I see "Create it together."
-    When I fill in "Collaborator email" with "writer@example.com"
+    Then I see "Set up your capsule."
+    When I fill in the title field with "Group letter"
+    And I fill in "Collaborator email" with "writer@example.com"
     And I click "Add collaborator"
-    Then I see "Invitation queued until you enter a title."
-    When I click "Next: Write"
-    And I fill in the title field with "Group letter"
-    And I click "Collaborate"
     Then I see "Invited"
     When I click "Design"
     And I attach an audio file

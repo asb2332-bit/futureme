@@ -213,7 +213,7 @@ export class MessageCollaboration {
   }
 
   fail(message) {
-    const reason = message === "This capsule was deleted by its owner" ? "deleted" : message === "Collaboration access was revoked" ? "revoked" : null;
+    const reason = message === "This capsule was deleted by its owner" ? "deleted" : message === "This capsule was sealed" ? "sealed" : message === "Collaboration access was revoked" ? "revoked" : null;
     if (reason) this.onAccessLost?.(reason);
     this.failed = true;
     this.failureMessage = message;

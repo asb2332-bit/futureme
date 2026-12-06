@@ -32,6 +32,16 @@ RSpec.describe 'Authentication and authorization', type: :request do
     expect(User.count).to eq(1)
   end
 
+  it 'returns a creator to their local draft after login' do
+    post '/login', params: { email_address: user.email_address, password: password, return_to: '/create.html' }
+    expect(response).to redirect_to('/create.html')
+  end
+
+  it 'does not redirect to an arbitrary return path' do
+    post '/login', params: { email_address: user.email_address, password: password, return_to: 'https://example.com' }
+    expect(response).to redirect_to(root_path)
+  end
+
   it 'logs in and clears access on logout' do
     login
     get '/api/session'

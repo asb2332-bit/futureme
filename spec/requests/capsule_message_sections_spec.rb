@@ -80,7 +80,7 @@ RSpec.describe "Personal capsule messages", type: :request do
   it "seals personal sections and only returns them after unlock" do
     login_as(owner)
     save_section("Private until unlock")
-    post "#{api_capsule_path(capsule)}/seal_schedule"
+    post "#{api_capsule_path(capsule)}/seal_schedule", params: { seal_at: 1.hour.from_now.iso8601 }
     expect(response).to have_http_status(:ok)
     expect(CapsuleSealer.call(capsule.reload)).to be(true)
 

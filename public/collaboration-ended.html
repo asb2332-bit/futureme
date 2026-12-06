@@ -12,13 +12,17 @@
       <p class="eyebrow">FutureMe</p>
       <h1 id="heading">This capsule is unavailable.</h1>
       <p id="message">You no longer have access to this capsule.</p>
-      <a class="btn primary" href="/index.html">Back to my capsules</a>
+      <a class="btn primary" href="/archive.html">Back to my capsules</a>
     </section>
   </main>
   <script>
-    if (new URLSearchParams(location.search).get("reason") === "deleted") {
+    const reason = new URLSearchParams(location.search).get("reason");
+    if (reason === "deleted") {
       document.querySelector("#heading").textContent = "This capsule was deleted.";
       document.querySelector("#message").textContent = "The owner deleted this capsule. Any changes that had not finished saving could not be recovered.";
+    } else if (reason === "sealed") {
+      document.querySelector("#heading").textContent = "This capsule was sealed.";
+      document.querySelector("#message").textContent = "Editing has ended. It will be available when its open time arrives.";
     } else {
       document.querySelector("#heading").textContent = "Your access was revoked.";
       document.querySelector("#message").textContent = "The owner removed your access to this capsule.";

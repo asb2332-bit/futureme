@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+children=()
+cleanup() { kill "${children[@]}" 2>/dev/null || true; }
+trap cleanup EXIT INT TERM
+
+PORT=3000 bundle exec puma -C config/puma.rb &
+children=($!)
+npm run collaboration &
+children+=($!)
+node scripts/heroku-proxy.mjs &
+children+=($!)
+wait -n "${children[@]}"

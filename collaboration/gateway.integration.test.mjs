@@ -130,7 +130,7 @@ test("Postgres-backed WebSocket sync persists a Yjs update", { skip: !databaseUr
     await pool.query("UPDATE capsules SET draft = FALSE WHERE id = $1", [capsuleId]);
     const rejected = nextMessage(socket);
     socket.send(JSON.stringify({ type: "update", id: "revoked-update", update: Buffer.from(revokedUpdate).toString("base64") }));
-    assert.deepEqual(await rejected, { type: "error", message: "Collaboration access was revoked" });
+    assert.deepEqual(await rejected, { type: "error", message: "This capsule was sealed" });
     const afterRevocation = await pool.query("SELECT message FROM capsules WHERE id = $1", [capsuleId]);
     assert.equal(afterRevocation.rows[0].message, "Hello!");
   } finally {

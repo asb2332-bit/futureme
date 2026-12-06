@@ -5,6 +5,7 @@
     <ul role="alert"><% @user.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul>
   <% end %>
   <%= form_with model: @user, url: signup_path do |f| %>
+    <%= hidden_field_tag :return_to, params[:return_to] %>
     <%= f.label :email_address, "Email" %>
     <%= f.email_field :email_address, required: true, autocomplete: "email" %>
     <%= f.label :password, "Password (at least 12 characters)" %>
@@ -14,5 +15,5 @@
     <%= f.submit "Create account", class: "btn primary" %>
   <% end %>
   <%= render "shared/google_login" %>
-  <p>Already registered?</p><%= link_to "Log in", login_path, class: "btn quiet" %>
+  <p>Already registered?</p><%= link_to "Log in", login_path(return_to: params[:return_to]), class: "btn quiet" %>
 </section>

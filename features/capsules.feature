@@ -9,8 +9,8 @@ Feature: Time capsules
   Scenario: Require a title before continuing
     When I visit FutureMe
     And I visit the new capsule page
-    And I click "Continue alone"
-    Then I cannot continue without a title
+    Then the creation flow starts with Set up followed by Write
+    And I cannot continue without a title
     When I fill in the title field with "A memory"
     Then I can continue to design
     When I fill in the title field with "   "
@@ -48,6 +48,12 @@ Feature: Time capsules
     When I visit FutureMe
     Then I see "First capsule"
     And I see "Second capsule"
+
+  Scenario: View drafts as editable envelopes
+    Given I have a draft titled "Editable draft"
+    When I visit FutureMe
+    Then I see "Drafts"
+    And the draft titled "Editable draft" is an editable envelope
 
   Scenario: Reject a sixth capsule
     Given I already have 5 capsules

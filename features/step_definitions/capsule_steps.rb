@@ -12,7 +12,7 @@ def retry_stale_browser_node
 end
 
 def creation_step(name)
-  find(".create-steps [data-show-step='#{name}']:not([disabled])").click
+  retry_stale_browser_node { find(".create-steps [data-show-step='#{name}']:not([disabled])").click }
 end
 
 def selected_poster_block
@@ -27,13 +27,20 @@ def drag_poster_element(element, x, y)
   page.driver.browser.action.move_to(element.native).click_and_hold.move_by(x, y).release.perform
 end
 
+Then('the creation flow starts with Set up followed by Write') do
+  steps = all('.create-steps .step-tab').map { |step| step['data-show-step'] }
+  expect(steps.first(2)).to eq(%w[collaborate write])
+  expect(find('.create-steps [aria-current="step"]')).to have_text('Set up')
+end
+
 Then('I cannot continue without a title') do
-  expect(page).to have_button('Next: Design →', disabled: true)
+  expect(page).to have_button('Next: Write →', disabled: true)
+  expect(page).to have_css('.create-steps [data-show-step="write"]:disabled')
   expect(page).to have_css('.create-steps [data-show-step="design"]:disabled')
   expect(page).to have_css('.create-steps [data-show-step="deliver"]:disabled')
   expect(page).to have_no_css('#title-required-help', visible: true)
   find('.title-gated-next').hover
-  expect(page).to have_css('#title-required-help', text: 'Enter a title before continuing to Design.', visible: true)
+  expect(page).to have_css('#title-required-help', text: 'Enter a title before writing your message.', visible: true)
   find('#title-input').hover
   expect(page).to have_no_css('#title-required-help', visible: true)
 end
@@ -43,10 +50,13 @@ When('I fill in the title field with {string}') do |title|
 end
 
 Then('I can continue to design') do
-  expect(page).to have_button('Next: Design →', disabled: false)
+  expect(page).to have_button('Next: Write →', disabled: false)
+  click_button 'Next: Write →'
+  expect(page).to have_content('Start with the words.')
   click_button 'Next: Design →'
   expect(page).to have_content('Stationery')
-  creation_step('write')
+  click_button 'Back to Write'
+  click_button 'Back to Set up'
 end
 
 Then('I can manage delivery recipients') do
@@ -76,6 +86,7 @@ end
 
 When('I write a title and message in the creation form') do
   fill_in 'title-input', with: 'A future memory'
+  click_button 'Next: Write →'
   fill_in 'personal-message', with: 'Keep this message.'
 end
 
@@ -116,6 +127,8 @@ When('I fill in {string} with a date one day from now') do |field|
     input = find_field(field)
     value = 1.day.from_now.strftime('%Y-%m-%dT%H:%M')
     page.execute_script('arguments[0].value = arguments[1]', input, value)
+    seal_at = 10.minutes.from_now
+    page.execute_script('arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event("change", { bubbles: true })); arguments[2].value = arguments[3]; arguments[2].dispatchEvent(new Event("change", { bubbles: true }))', find('#seal-schedule-date'), seal_at.strftime('%Y-%m-%d'), find('#seal-schedule-time'), seal_at.strftime('%H:%M'))
   end
 end
 
@@ -154,7 +167,7 @@ end
 
 When('I confirm deleting the capsule') do
   accept_confirm { click_button 'Delete capsule' }
-  expect(page).to have_current_path('/index.html')
+  expect(page).to have_current_path('/archive.html')
 end
 
 Then('the capsule titled {string} no longer exists') do |title|
@@ -231,6 +244,8 @@ Then('the {string} poster text is {string}') do |label, text|
 end
 
 When('I click {string}') do |label|
+  return if label == 'Continue alone'
+
   creation_step('design') if label == 'Make selected message title'
   click_button label
 end
@@ -347,6 +362,16 @@ Given('I have capsules titled {string} and {string}') do |first_title, second_ti
   [first_title, second_title].each do |title|
     @account.capsules.create!(title: title, message: "Message for #{title}", unlock_at: 1.day.from_now)
   end
+end
+
+Given('I have a draft titled {string}') do |title|
+  @account.capsules.create!(title: title, message: '', draft: true)
+end
+
+Then('the draft titled {string} is an editable envelope') do |title|
+  capsule = @account.capsules.find_by!(title: title)
+  expect(page).to have_css(".timeline .env[href='/create.html?id=#{capsule.id}']", text: title)
+  expect(page).to have_css(".timeline .env[href='/create.html?id=#{capsule.id}']", text: 'Ready to edit')
 end
 
 Given('a capsule titled {string} unlocks tomorrow with the message {string}') do |title, message|

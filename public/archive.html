@@ -5,19 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FutureMe</title>
   <link rel="preload" href="/fonts/young-serif-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app.css?v=sticky-nav-1">
+  <link rel="stylesheet" href="/app.css?v=capsule-delete-2">
   <link rel="stylesheet" href="/auth.css?v=sticky-nav-1">
   <script src="/postal.js" defer></script>
-  <script src="/auth.js?v=sticky-nav-1" defer></script>
-  <script src="/app.js" defer></script>
+  <script src="/auth.js?v=login-only-1" defer></script>
+  <script src="/app.js?v=capsule-delete-3" defer></script>
 </head>
 <body>
   <div class="stripe" aria-hidden="true"></div>
   <main class="app">
     <header class="site-nav" data-account-controls="false">
-      <a class="logo" href="/"><span class="mark" aria-hidden="true">FM</span>FutureMe</a>
+      <a class="logo" href="/archive.html"><span class="mark" aria-hidden="true">FM</span>FutureMe</a>
       <span class="nav-actions">
-        <a class="btn sm primary" data-create-capsule href="/create.html">Create a capsule</a>
         <span class="account-nav"></span>
       </span>
     </header>
@@ -66,5 +65,10 @@
       <div id="capsules" aria-live="polite"><p class="loading">Fetching your capsules…</p></div>
     </section>
   </main>
+  <dialog id="delete-capsule-dialog" class="confirmation-dialog" aria-labelledby="delete-capsule-title">
+    <h2 id="delete-capsule-title">Delete capsule?</h2>
+    <p id="delete-capsule-message">This cannot be undone.</p>
+    <form method="dialog"><button class="btn quiet" value="cancel">Keep capsule</button><button id="confirm-delete-capsule" class="btn danger" type="button">Delete capsule</button></form>
+  </dialog>
 </body>
 </html>

@@ -44,30 +44,14 @@ FutureMe is a digital time-capsule app. Signed-in users create a private poster 
 ```sh
 git clone https://github.com/asb2332-bit/futureme.git
 cd futureme
-docker compose up -d db
 bundle install
 npm ci
-npm run build
-bin/rails db:prepare
+./scripts/dev
 ```
 
-Then keep these services running in separate terminals:
+`./scripts/dev` starts PostgreSQL, builds the browser bundles, prepares the database, and runs Rails, the collaboration gateway, scheduled sealing, and notifications. Stop the app processes with Ctrl+C.
 
-```sh
-# Terminal 1 — Rails app
-bin/rails server
-
-# Terminal 2 — required for live collaborator editing
-npm run collaboration
-
-# Terminal 3 — required to seal capsules after their five-minute countdown
-bin/rails runner "DueCapsuleSealer.run"
-
-# Terminal 4 — required for recipient unlock notifications
-bin/notify-recipients
-```
-
-Open <http://localhost:3000>. The collaboration gateway listens on `127.0.0.1:3001` by default and uses the same PostgreSQL defaults as `config/database.yml` (`POSTGRES_PORT=5433`). Without Terminal 2, the app still loads saved capsules but collaborators cannot live-sync edits. The seal worker checks due capsules every 15 seconds.
+Open <http://localhost:3000>. The collaboration gateway listens on `127.0.0.1:3001` by default and uses the same PostgreSQL defaults as `config/database.yml` (`POSTGRES_PORT=5433`). The seal worker checks due capsules every 15 seconds.
 
 In development, outgoing email is written to `tmp/mails` unless SMTP is configured below.
 
@@ -98,6 +82,23 @@ Stop the local database when finished:
 ```sh
 docker compose down
 ```
+
+## Deploy to Heroku
+
+Heroku exposes one public port. This app's `web` process starts Puma and the collaboration gateway locally, while `scripts/heroku-proxy.mjs` forwards normal requests to Puma and WebSocket requests at `/collaboration` to the gateway. The `worker` process runs both scheduled sealing and notifications.
+
+```sh
+heroku buildpacks:add heroku/nodejs --index 1 -a YOUR_APP
+heroku config:set NODE_ENV=production \
+  COLLABORATION_ORIGIN=https://YOUR_APP.herokuapp.com \
+  COLLABORATION_BIND_HOST=127.0.0.1 \
+  COLLABORATION_VERIFY_URL=http://127.0.0.1:3000/api/collaboration/verify \
+  -a YOUR_APP
+heroku ps:scale web=1 worker=1 -a YOUR_APP
+git push heroku HEAD:main
+```
+
+Set the production Cloudinary and mail configuration listed below, plus `RAILS_MASTER_KEY`, `RAILS_SERVE_STATIC_FILES=1`, and `FUTUREME_PUBLIC_URL=https://YOUR_APP.herokuapp.com`. Add the Heroku URL to Google OAuth's authorized origins and redirect URIs.
 
 ## Optional integrations
 

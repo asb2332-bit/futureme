@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+docker compose up -d db
+npm run build
+bin/rails db:prepare
+
+pids=()
+cleanup() {
+  trap - EXIT INT TERM
+  kill "${pids[@]}" 2>/dev/null || true
+  wait "${pids[@]}" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+bin/rails server & pids+=("$!")
+npm run collaboration & pids+=("$!")
+bin/rails runner "DueCapsuleSealer.run" & pids+=("$!")
+bin/notify-recipients & pids+=("$!")
+
+while :; do
+  for pid in "${pids[@]}"; do
+    kill -0 "$pid" 2>/dev/null || { wait "$pid"; exit $?; }
+  done
+  sleep 1
+done

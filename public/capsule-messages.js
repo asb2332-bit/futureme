@@ -6,6 +6,8 @@
   const sharedSection = document.querySelector("#shared-message-sections");
   const sharedList = document.querySelector("#shared-message-list");
   const preview = document.querySelector("#personal-preview-copy");
+  const loginGate = document.querySelector("#personal-message-login-gate");
+  window.futuremeSession.then(({ user }) => { loginGate.dataset.loginRequired = String(!user); });
 
   let endpoint;
   let mine;

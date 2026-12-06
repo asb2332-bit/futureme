@@ -83,7 +83,7 @@ class Api::CapsuleMediaController < ApplicationController
   end
 
   def require_active_lease!
-    return if @capsule.capsule_editor_leases.active.exists?(user_id: current_user.id)
+    return if @capsule.user_id == current_user.id || @capsule.capsule_editor_leases.active.exists?(user_id: current_user.id)
 
     render json: { error: "An active collaboration session is required." }, status: :forbidden
     raise ActiveRecord::Rollback

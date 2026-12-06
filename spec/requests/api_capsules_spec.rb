@@ -29,16 +29,29 @@ RSpec.describe 'Capsules API', type: :request do
   it 'schedules and cancels automatic sealing for an owner' do
     capsule = user.capsules.create!(title: 'Ready', message: 'Saved', draft: true, unlock_at: 1.day.from_now)
 
-    post "/api/capsules/#{capsule.id}/seal_schedule", as: :json
+    seal_at = 1.hour.from_now
+    post "/api/capsules/#{capsule.id}/seal_schedule", params: { seal_at: seal_at.iso8601 }, as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(Time.zone.parse(response_body.fetch('seal_at'))).to be_within(5.seconds).of(5.minutes.from_now)
+    expect(Time.zone.parse(response_body.fetch('seal_at'))).to be_within(1.second).of(seal_at)
     expect(capsule.reload.seal_at).to be_present
 
     delete "/api/capsules/#{capsule.id}/seal_schedule", as: :json
 
     expect(response).to have_http_status(:no_content)
     expect(capsule.reload.seal_at).to be_nil
+  end
+
+  it 'allows an owner to save delivery settings after a collaborator edit' do
+    capsule = user.capsules.create!(title: 'Ready', message: 'Saved', draft: true, unlock_at: 1.day.from_now)
+    stale_version = capsule.lock_version
+    capsule.update!(title: 'Edited together')
+
+    patch api_capsule_path(capsule), params: { capsule: { lock_version: stale_version, unlock_at: 2.days.from_now, recipient_emails: ['reader@example.com'] } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(capsule.reload.unlock_at).to be_within(1.second).of(2.days.from_now)
+    expect(capsule.recipients.pluck(:email)).to eq(['reader@example.com'])
   end
 
   it 'does not let a collaborator schedule automatic sealing' do
