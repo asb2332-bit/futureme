@@ -1,7 +1,12 @@
-<section class="account-card">
-  <p class="eyebrow">YOUR MEMORIES, YOUR ACCOUNT</p>
+<% design = session[:capsule_design] %>
+<section class="<%= class_names('account-card', 'account-handoff' => design.present?) %>">
+  <% if design.blank? %><p class="eyebrow">YOUR MEMORIES, YOUR ACCOUNT</p><% end %>
   <h1>Welcome back.</h1>
-  <p>Log in to create and open your time capsules.</p>
+  <% if design.present? %>
+    <%= render 'shared/pending_capsule_design', design: design, next_step: 'Log in to save this draft to your capsule library.' %>
+  <% else %>
+    <p>Log in to create and open your time capsules.</p>
+  <% end %>
   <%= form_with url: login_path do |f| %>
     <%= f.label :email_address, "Email" %>
     <%= f.email_field :email_address, required: true, autocomplete: "email" %>

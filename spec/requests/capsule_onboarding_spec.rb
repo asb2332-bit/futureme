@@ -28,7 +28,7 @@ RSpec.describe 'Designing a capsule before signup', type: :request do
     [root_path, '/index.html'].each do |path|
       get path
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include('Design your capsule.')
+      assert_select 'h1', text: 'Design your capsule.'
     end
     get home_path
     expect(response).to redirect_to(signup_path)
@@ -37,8 +37,12 @@ RSpec.describe 'Designing a capsule before signup', type: :request do
   it 'keeps the design through a signup error and saves it once on success' do
     expect { submit_design }.not_to change(Capsule, :count)
     expect(response).to redirect_to(signup_path)
+    follow_redirect!
+    assert_select '.handoff-receipt h2[data-font="serif"]', text: 'Graduation night'
+    assert_select '.handoff-receipt a[href=?]', root_path, text: 'Edit design'
     expect { register(confirmation: 'different-password') }.not_to change(Capsule, :count)
     expect(response).to have_http_status(:unprocessable_entity)
+    assert_select '.handoff-stock', text: 'Night · Serif'
     expect { register }.to change(Capsule, :count).by(1)
     expect_saved_design
 

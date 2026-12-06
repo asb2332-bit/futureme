@@ -1,0 +1,14 @@
+<% themes = CapsuleDesignHandoff::THEMES %>
+<% theme = themes.key?(design['theme']) ? design['theme'] : 'sage' %>
+<% colors = themes.fetch(theme) %>
+<% font = CapsuleDesignHandoff::FONTS.include?(design['font']) ? design['font'] : 'sans' %>
+<p class="handoff-next"><%= next_step %></p>
+<section class="handoff-receipt" aria-label="Your capsule design"
+         style="--stationery: <%= colors[:background_color] %>; --lettering: <%= colors[:accent_color] %>">
+  <div class="handoff-receipt-heading">
+    <span>Your capsule design</span>
+    <%= link_to 'Edit design', root_path %>
+  </div>
+  <h2 data-font="<%= font %>"><%= design['title'].presence || 'Untitled capsule' %></h2>
+  <p class="handoff-stock"><%= theme.capitalize %> · <%= font.capitalize %></p>
+</section>

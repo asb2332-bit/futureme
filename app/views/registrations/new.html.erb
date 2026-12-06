@@ -1,6 +1,10 @@
-<section class="account-card">
-  <p class="eyebrow">A PLACE FOR YOUR FUTURE</p>
+<% design = session[:capsule_design] %>
+<section class="<%= class_names('account-card', 'account-handoff' => design.present?) %>">
+  <% if design.blank? %><p class="eyebrow">A PLACE FOR YOUR FUTURE</p><% end %>
   <h1>Create an account.</h1>
+  <% if design.present? %>
+    <%= render 'shared/pending_capsule_design', design: design, next_step: 'Create your account to save this draft to your capsule library.' %>
+  <% end %>
   <% if @user.errors.any? %>
     <ul role="alert"><% @user.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul>
   <% end %>

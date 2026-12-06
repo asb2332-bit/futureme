@@ -3,6 +3,7 @@
 <% colors = themes.fetch(theme_name) %>
 <% fonts = CapsuleDesignHandoff::FONTS %>
 <% font = fonts.include?(@design["font"]) ? @design["font"] : "sans" %>
+<% title = @design["title"].presence || "Untitled capsule" %>
 <!doctype html>
 <html lang="en">
 <head>
@@ -11,8 +12,9 @@
   <title>Design your capsule · FutureMe</title>
   <link rel="preload" href="/fonts/young-serif-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/app.css?v=personal-preview-1">
-  <link rel="stylesheet" href="/capsule-design.css?v=stationery-1">
-  <script src="/capsule-design.js?v=stationery-1" defer></script>
+  <link rel="stylesheet" href="/capsule-design.css?v=letter-preview-2">
+  <script src="/postal.js" defer></script>
+  <script src="/capsule-design.js?v=letter-preview-2" defer></script>
 </head>
 <body class="design-page">
   <div class="stripe" aria-hidden="true"></div>
@@ -21,54 +23,85 @@
       <a class="logo" href="<%= current_user ? home_path : root_path %>"><span class="mark" aria-hidden="true">FM</span>FutureMe</a>
       <% if current_user %><%= link_to "Your capsules", home_path, class: "back" %><% end %>
     </nav>
+    <header class="design-intro">
+      <h1>Design your <em>capsule.</em></h1>
+      <p>Choose the title, paper and typeface for your letter. Add your message and opening date later.</p>
+    </header>
     <div class="design-workspace">
-      <header class="design-intro">
-        <h1>Design your capsule.</h1>
-        <p>Give your letter a title and choose its stationery. You can add your message and opening date later.</p>
-      </header>
       <section class="design-controls" aria-label="Capsule design">
         <%= form_with scope: :capsule_design, url: capsule_design_path, local: true, id: "capsule-design" do |f| %>
           <% if flash[:alert] %><p class="design-error" role="alert"><%= flash[:alert] %></p><% end %>
           <%= f.hidden_field :request_id, value: @design["request_id"] || SecureRandom.uuid %>
           <div class="design-field">
-            <%= f.label :title, "Title" %>
-            <%= f.text_field :title, value: @design["title"], maxlength: 120, placeholder: "A letter to my future self" %>
+            <div class="field-heading">
+              <%= f.label :title, "Title" %>
+              <span class="field-count" id="title-count"><%= @design["title"].to_s.length %> / 120</span>
+            </div>
+            <%= f.text_field :title, value: @design["title"], maxlength: 120, placeholder: "A letter to my future self", aria: { describedby: "title-count" } %>
           </div>
-          <fieldset class="design-themes">
-            <legend>Theme</legend>
+          <fieldset class="design-field">
+            <legend>Paper</legend>
             <div class="stationery-choices">
               <% themes.each do |name, palette| %>
-                <label class="stationery-choice">
+                <label class="design-choice paper-choice" style="--stock: <%= palette[:background_color] %>; --ink-color: <%= palette[:accent_color] %>">
                   <%= f.radio_button :theme, name, checked: name == theme_name, data: { background: palette[:background_color], accent: palette[:accent_color] } %>
-                  <span class="stationery-sample" style="--stock: <%= palette[:background_color] %>; --ink-color: <%= palette[:accent_color] %>" aria-hidden="true"></span>
+                  <span class="paper-sample" aria-hidden="true"></span>
                   <span><%= name.capitalize %></span>
                 </label>
               <% end %>
             </div>
           </fieldset>
-          <div class="design-field">
-            <%= f.label :font, "Font" %>
-            <%= f.select :font, options_for_select(fonts.map { |name| [name.capitalize, name] }, font) %>
-          </div>
+          <fieldset class="design-field">
+            <legend>Typeface</legend>
+            <div class="type-choices">
+              <% fonts.each do |name| %>
+                <label class="design-choice type-choice">
+                  <%= f.radio_button :font, name, checked: name == font %>
+                  <span class="type-specimen" data-font="<%= name %>" aria-hidden="true">Aa</span>
+                  <span><%= name.capitalize %></span>
+                </label>
+              <% end %>
+            </div>
+          </fieldset>
           <div class="design-actions">
-            <%= f.submit "Continue", class: "btn primary" %>
-            <% unless current_user %><button type="submit" class="btn quiet" name="account_action" value="login">Log in</button><% end %>
+            <%= f.button class: "btn primary", type: "submit" do %>Continue <span aria-hidden="true">→</span><% end %>
+            <% unless current_user %><button type="submit" class="design-login" name="account_action" value="login">Log in</button><% end %>
           </div>
-          <% unless current_user %><p class="design-help">Sign up on the next screen to save your design, or log in to your account.</p><% end %>
+          <% unless current_user %><p class="design-help">Create an account next to save your draft.</p><% end %>
         <% end %>
       </section>
-      <figure class="design-preview" aria-labelledby="preview-heading">
-        <div class="design-desk">
-          <div id="design-envelope" class="design-envelope" data-font="<%= font %>"
-               style="--stock: <%= colors[:background_color] %>; --ink-color: <%= colors[:accent_color] %>">
-            <div class="design-postage" aria-hidden="true">
-              <span class="postmark"><b>FM</b></span>
-              <span class="stamp design-stamp"><span>⌛</span></span>
+      <figure class="design-preview" aria-labelledby="preview-heading"
+              style="--stock: <%= colors[:background_color] %>; --ink-color: <%= colors[:accent_color] %>">
+        <div class="preview-bar">
+          <h2 id="preview-heading">Preview</h2>
+          <fieldset class="preview-switch">
+            <legend class="visually-hidden">Preview side</legend>
+            <label><input type="radio" name="preview_side" value="envelope" checked><span>Envelope</span></label>
+            <label><input type="radio" name="preview_side" value="letter"><span>Letter</span></label>
+          </fieldset>
+        </div>
+        <div class="design-stage">
+          <div class="envelope-stack">
+            <div class="design-envelope">
+              <div class="envelope-postage" aria-hidden="true">
+                <span class="postmark"><b>FM</b></span>
+                <span class="cancel-lines"></span>
+              </div>
+              <div id="design-stamp" aria-hidden="true"><div class="stamp"><span class="stamp-fallback">⏳</span></div></div>
+              <div class="envelope-address">
+                <span class="address-label">Capsule title</span>
+                <span class="design-envelope-title" data-font="<%= font %>" id="envelope-title"><%= title %></span>
+              </div>
             </div>
-            <span class="design-envelope-title" id="envelope-title"><%= @design["title"].presence || "Untitled capsule" %></span>
+          </div>
+          <div class="letter-sheet" id="design-letter">
+            <div class="poster" data-font="<%= font %>"><span class="letter-fallback"><%= title %></span></div>
           </div>
         </div>
-        <figcaption><span id="preview-heading">Envelope preview</span><span id="design-caption"><%= theme_name.capitalize %> · <%= font.capitalize %></span></figcaption>
+        <figcaption>
+          <span class="ink-pair" aria-hidden="true"></span>
+          <span id="design-caption"><%= theme_name.capitalize %> · <%= font.capitalize %></span>
+        </figcaption>
       </figure>
     </div>
   </main>

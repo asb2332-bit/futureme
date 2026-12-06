@@ -19,3 +19,59 @@
 .account-card h1 { letter-spacing: -0.035em; }
 .account-shell a { color: #314f37; }
 .account-shell .site-nav > a { text-decoration: none; font-weight: 700; }
+
+.account-card.account-handoff {
+  position: relative;
+  max-width: 500px;
+  margin: clamp(22px, 4vw, 42px) auto;
+  padding: clamp(20px, 4vw, 36px);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: var(--lift);
+}
+.account-handoff::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--airmail);
+  content: "";
+}
+.account-handoff h1 { font: 400 clamp(30px, 4vw, 42px)/1.12 var(--f-display); }
+.account-handoff .handoff-next { margin: 8px 0 20px; color: var(--muted); }
+.handoff-receipt {
+  padding: 12px 16px 14px;
+  border: 1px solid color-mix(in srgb, var(--lettering) 22%, var(--stationery));
+  border-left: 4px solid var(--lettering);
+  border-radius: 3px;
+  background: var(--stationery);
+  color: var(--lettering);
+}
+.handoff-receipt-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  font: 400 13px/1.4 var(--f-type);
+}
+.account-handoff .handoff-receipt a { color: inherit; text-underline-offset: 3px; }
+.handoff-receipt h2 {
+  margin: 8px 0 4px;
+  font: 600 22px/1.15 var(--f-body);
+  overflow-wrap: anywhere;
+}
+.handoff-receipt [data-font="serif"] { font-family: Georgia, serif; }
+.handoff-receipt [data-font="mono"] { font-family: var(--f-type); }
+.handoff-receipt [data-font="display"] { font-family: var(--f-display); font-weight: 400; }
+.handoff-stock { font: 400 13px/1.4 var(--f-type); }
+.account-handoff form { gap: 7px; }
+.account-handoff input { border-color: var(--rule); border-radius: var(--radius); }
+.account-handoff form input + label { margin-top: 7px; }
+.account-handoff input[type="submit"] { margin-top: 8px; background: var(--ink); color: var(--paper); }
+.account-handoff input[type="submit"]:hover { background: #2c3754; }
+.account-handoff label { font-size: 14px; font-weight: 600; }
+.account-handoff .btn.quiet { margin-top: 5px; color: var(--ink); }
+.account-handoff .btn.quiet:hover { color: var(--paper); }
+.account-handoff ul[role="alert"] { padding-left: 1.4em; color: var(--wax); }
