@@ -622,7 +622,7 @@ async function refreshSealSchedule() {
   sealAt = capsule.seal_at || null;
   if (!capsule.draft) { location.assign(`/capsule.html?id=${capsule.id}`); return; }
   renderSealSchedule();
-  setTimeout(() => refreshSealSchedule().catch(() => {}), 5_000);
+  setTimeout(() => refreshSealSchedule().catch(() => {}), 1_000);
 }
 function ensureDefaultBlocks() {
   if (!collaboration?.synced) return;
