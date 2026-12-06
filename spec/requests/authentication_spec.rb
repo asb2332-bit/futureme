@@ -12,7 +12,7 @@ RSpec.describe 'Authentication and authorization', type: :request do
   it 'registers a normalized email and ignores submitted admin roles' do
     post '/signup', params: { user: { email_address: ' NEW@Example.com ', password: password,
       password_confirmation: password, role: 'admin', google_uid: 'forged' } }
-    expect(response).to redirect_to(root_path)
+    expect(response).to redirect_to(home_path)
     account = User.find_by!(email_address: 'new@example.com')
     expect(account.role).to eq('user')
     expect(account.google_uid).to be_nil

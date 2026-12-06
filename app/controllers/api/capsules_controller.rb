@@ -36,8 +36,8 @@ class Api::CapsulesController < ApplicationController
   end
 
   private def create_capsule(request_key: nil)
-    if current_user.capsules.count >= 5
-      return render json: { errors: { base: ["You can only create up to 5 capsules."] } }, status: :unprocessable_entity
+    if current_user.capsules.count >= Capsule::MAX_PER_USER
+      return render json: { errors: { base: ["You can only create up to #{Capsule::MAX_PER_USER} capsules."] } }, status: :unprocessable_entity
     end
 
     return render json: { error: "Unsupported file type. Attach images, audio, or video." }, status: :unprocessable_entity if params[:capsule]&.key?(:document_signed_ids)

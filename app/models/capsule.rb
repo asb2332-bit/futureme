@@ -1,6 +1,7 @@
 require "uri"
 
 class Capsule < ApplicationRecord
+  MAX_PER_USER = 5
   MAX_MEDIA_SIZE = 2.megabytes
 
   DOCUMENT_TYPES = %w[application/pdf application/msword application/vnd.openxmlformats-officedocument.wordprocessingml.document].freeze

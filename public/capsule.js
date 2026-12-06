@@ -7,7 +7,7 @@ let countdownTimer;
 let justSealed = params.get("sealed") === "1";
 
 function backLink() {
-  return '<a class="back" href="/">← All capsules</a>';
+  return '<a class="back" href="/home">← All capsules</a>';
 }
 
 function showSealedToast(capsule) {
@@ -332,7 +332,7 @@ function showNotFound() {
     <span class="rubber">Return to sender</span>
     <h1>Capsule not found</h1>
     <p>This capsule doesn't exist or it doesn't belong to your account.</p>
-    <a class="btn primary" href="/">Back to all capsules</a>
+    <a class="btn primary" href="/home">Back to all capsules</a>
   </section>`;
 }
 

@@ -34,5 +34,8 @@ Rails.application.routes.draw do
     end
   end
 
-  root to: redirect("/index.html")
+  get "/home", to: "home#show", as: :home
+  post "/design", to: "capsule_designs#create", as: :capsule_design
+  get "/index.html", to: "capsule_designs#new"
+  root "capsule_designs#new"
 end

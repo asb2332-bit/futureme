@@ -3,9 +3,14 @@ Feature: Account access
   I want to sign in with my own account
   So that only I can access my capsules
 
-  Scenario: Register a regular account
+  Scenario: Design a capsule before signing up and find it on the home page
+    When I start a capsule from the front page
+    And I give the capsule design the title "Graduation night" and theme "Night"
+    Then I see "Graduation night"
+    When I press Enter in "Title"
+    Then I am on the signup page
     When I register with email "new@example.com" and password "a-secure-password"
-    Then I see "new@example.com"
+    Then my capsule library contains the draft "Graduation night"
     And my account has the user role
 
   Scenario: Log in and log out

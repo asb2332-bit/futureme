@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Design your capsule · FutureMe</title>
+  <link rel="preload" href="/fonts/young-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css?v=personal-preview-1">
+  <link rel="stylesheet" href="/auth.css?v=sticky-nav-1">
+  <script src="/postal.js" defer></script>
+  <script src="/capsule-design.js" defer></script>
+</head>
+<body>
+  <div class="stripe" aria-hidden="true"></div>
+  <main class="app create-app">
+    <nav class="site-nav" aria-label="Account">
+      <a class="logo" href="<%= current_user ? home_path : root_path %>"><span class="mark" aria-hidden="true">FM</span>FutureMe</a>
+      <% if current_user %>
+        <%= link_to "Your capsules", home_path, class: "back" %>
+      <% end %>
+    </nav>
+    <header class="create-intro">
+      <h1>Design your capsule.</h1>
+      <p>Choose the stationery for your letter. You can add a message, photos, and an opening date later.</p>
+    </header>
+    <div class="create-workspace">
+      <section class="creator-panel" aria-label="Capsule design">
+        <%= form_with scope: :capsule_design, url: capsule_design_path, local: true, id: "capsule-design", class: "flow-panel" do |f| %>
+          <% if flash[:alert] %><p class="flash" role="alert"><%= flash[:alert] %></p><% end %>
+          <%= f.hidden_field :request_id, value: @design["request_id"] || SecureRandom.uuid %>
+          <div class="fld">
+            <%= f.label :title, "Title" %>
+            <%= f.text_field :title, value: @design["title"], maxlength: 120, placeholder: "A letter to my future self" %>
+          </div>
+          <div class="fld">
+            <%= f.label :theme, "Theme" %>
+            <% themes = CapsuleDesignHandoff::THEMES.map { |name, colors| [name.capitalize, name, { "data-background" => colors[:background_color], "data-accent" => colors[:accent_color] }] } %>
+            <%= f.select :theme, options_for_select(themes, @design["theme"] || "sage") %>
+          </div>
+          <div class="fld">
+            <%= f.label :font, "Font" %>
+            <%= f.select :font, options_for_select(CapsuleDesignHandoff::FONTS.map { |name| [name.capitalize, name] }, @design["font"] || "sans") %>
+          </div>
+          <% unless current_user %><p>Continue to sign up and save your design, or log in to an existing account.</p><% end %>
+          <div class="step-actions">
+            <%= f.submit "Continue", class: "btn primary" %>
+            <% unless current_user %>
+              <button type="submit" class="btn quiet" name="account_action" value="login">Log in</button>
+            <% end %>
+          </div>
+        <% end %>
+      </section>
+      <aside class="preview-column" aria-labelledby="preview-heading">
+        <div class="preview-heading"><h2 id="preview-heading">Envelope preview</h2></div>
+        <div class="stage" id="design-preview"></div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

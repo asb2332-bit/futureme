@@ -15,8 +15,25 @@ Given('I am a registered user who is logged in') do
   step 'I see "member@example.com"'
 end
 
+When('I start a capsule from the front page') do
+  visit '/'
+end
+
+When('I give the capsule design the title {string} and theme {string}') do |title, theme|
+  fill_in 'Title', with: title
+  select theme, from: 'Theme'
+end
+
+Then('I am on the signup page') do
+  expect(page).to have_current_path('/signup')
+end
+
+Then('my capsule library contains the draft {string}') do |title|
+  expect(page).to have_current_path('/home')
+  expect(page).to have_link(title, href: %r{/create\.html\?id=\d+})
+end
+
 When('I register with email {string} and password {string}') do |email, password|
-  visit '/signup'
   fill_in 'Email', with: email
   fill_in 'Password (at least 12 characters)', with: password
   fill_in 'Confirm password', with: password

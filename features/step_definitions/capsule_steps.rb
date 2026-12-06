@@ -91,7 +91,7 @@ Then('the creation form retains the title and message') do
 end
 
 When('I visit FutureMe') do
-  visit '/'
+  visit '/home'
 end
 
 When('I visit the new capsule page') do
@@ -154,7 +154,7 @@ end
 
 When('I confirm deleting the capsule') do
   accept_confirm { click_button 'Delete capsule' }
-  expect(page).to have_current_path('/index.html')
+  expect(page).to have_current_path('/home')
 end
 
 Then('the capsule titled {string} no longer exists') do |title|
