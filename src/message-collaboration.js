@@ -39,7 +39,7 @@ function replaceText(text, value) {
 export { Y };
 
 export class MessageCollaboration {
-  constructor({ capsuleId, csrfToken, onMessage, onChange, onSelection, onStatus, onAccessLost, onActivity, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, location = globalThis.location, retryDelay = 1000 }) {
+  constructor({ capsuleId, csrfToken, onMessage, onChange, onSelection, onStatus, onAccessLost, onActivity, onColor, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, location = globalThis.location, retryDelay = 1000 }) {
     this.capsuleId = capsuleId;
     this.csrfToken = csrfToken;
     this.onMessage = onMessage;
@@ -48,6 +48,7 @@ export class MessageCollaboration {
     this.onStatus = onStatus;
     this.onAccessLost = onAccessLost;
     this.onActivity = onActivity;
+    this.onColor = onColor;
     this.activitySupported = false;
     this.lastActivityAt = 0;
     this.fetch = fetchImpl.bind(globalThis);
@@ -207,6 +208,8 @@ export class MessageCollaboration {
       if (!this.applyRemote(message.state, true)) return;
       this.activitySupported = message.activity === true;
       this.synced = true;
+      this.colorIndex = message.colorIndex;
+      this.onColor?.();
       this.flush();
       this.updateStatus();
     } else if (message.type === "update") this.applyRemote(message.update);

@@ -43,7 +43,7 @@ let collaboratorList = [];
 let accountEmail = "";
 let ownerEmail = "";
 let currentStep = editingCapsuleId ? "write" : "collaborate";
-const collaboratorColors = ["#6f56a5", "#167f78", "#b85c2b"];
+const editorColors = ["var(--blue)", "#6f56a5", "#167f78", "#b85c2b"];
 const remoteActivity = new Map();
 const activityTimeout = 2000;
 const defaultMediaBlock = { x: 12, y: 48, width: 35, height: 25 };
@@ -713,7 +713,7 @@ function startCollaboration() {
     onChange: (position) => {
       syncInputs(position); renderPoster();
       restorePosterSelection(position); scheduleManifestRefresh();
-    }, onStatus: setCollaborationStatus, onAccessLost: collaborationAccessLost, onActivity: showRemoteActivity
+    }, onStatus: setCollaborationStatus, onAccessLost: collaborationAccessLost, onActivity: showRemoteActivity, onColor: renderActivity
   });
   window.futuremeSession.then((session) => { collaboration.csrfToken = session.csrf_token; collaboration.start(); }).catch(() => setCollaborationStatus("unavailable"));
 }
@@ -905,11 +905,9 @@ async function cancelSealSchedule() {
 }
 
 function colorFor(email) {
-  const key = email.trim().toLowerCase();
-  if (!key || key === (owner ? accountEmail : ownerEmail).toLowerCase()) return "var(--blue)";
-  let hash = 0;
-  for (const character of key) hash = (Math.imul(hash, 31) + character.codePointAt(0)) >>> 0;
-  return collaboratorColors[hash % collaboratorColors.length];
+  if (!email || email === (owner ? accountEmail : ownerEmail)) return editorColors[0];
+  if (email === accountEmail) return editorColors[collaboration?.colorIndex] || "var(--muted)";
+  return Array.from(remoteActivity.values()).find(editor => editor.email === email)?.color || "var(--muted)";
 }
 function activityLabel(editor, className) {
   const label = document.createElement("span");
@@ -930,6 +928,14 @@ function avatar(email, color) {
 }
 function showRemoteActivity(activity) {
   if (activity.email === accountEmail) return;
+  if (activity.colorIndex !== undefined) {
+    for (const [userId, editor] of remoteActivity) {
+      if (userId !== activity.userId && editor.colorIndex === activity.colorIndex) {
+        clearTimeout(editor.timer);
+        remoteActivity.delete(userId);
+      }
+    }
+  }
   const previous = remoteActivity.get(activity.userId);
   clearTimeout(previous?.timer);
   const timer = setTimeout(() => {
@@ -937,8 +943,9 @@ function showRemoteActivity(activity) {
     renderActivity();
     renderPoster();
   }, activityTimeout);
-  remoteActivity.set(activity.userId, { ...activity, timer, color: colorFor(activity.email) });
-  if (previous?.action === activity.action && previous?.block === activity.block) return;
+  const color = editorColors[activity.colorIndex] || colorFor(activity.email);
+  remoteActivity.set(activity.userId, { ...activity, timer, color });
+  if (previous?.action === activity.action && previous?.block === activity.block && previous?.color === color) return;
   renderActivity();
   renderPoster();
 }
@@ -954,6 +961,9 @@ function renderActivity() {
   $("#presence-avatars").setAttribute("aria-label", active.length ? `Editing with ${active.map(editor => editor.email).join(", ")}` : "Your account");
   $("#presence-count").textContent = active.length ? `${active.length} ${active.length === 1 ? "collaborator" : "collaborators"} editing` : "Your editing session";
   $("#presence-activity").textContent = active.map(editor => `${editor.email} · ${editor.action}`).join(" | ");
+  for (const member of $("#collaborator-list").querySelectorAll(".collaborator-avatar")) {
+    member.style.setProperty("--collaborator-color", colorFor(member.title));
+  }
   for (const id of ["title", "message"]) {
     const writers = active.filter(editor => editor.action === "typing" && editor.block === id);
     const field = $(`#${id}-field`);
@@ -1152,7 +1162,8 @@ updateUnlockMinimum();
 setInterval(updateUnlockMinimum, 30_000);
 renderCollaborators([]);
 showStep(currentStep);
-Promise.all([window.futuremeSession, window.guestDraft.load().catch(() => null)]).then(([session, savedDraft]) => {
+const savedGuestDraft = editingCapsuleId ? null : window.guestDraft.load().catch(() => null);
+Promise.all([window.futuremeSession, savedGuestDraft]).then(([session, savedDraft]) => {
   signedIn = Boolean(session.user);
   $("#guest-login").hidden = signedIn;
   $("#open-collaborate").hidden = !signedIn;

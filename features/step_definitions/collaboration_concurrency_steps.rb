@@ -65,14 +65,17 @@ When("the owner, three distinct collaborators, and a duplicate tab for the first
 end
 
 Then("the owner and three distinct collaborators are connected to the draft") do
-  [:owner, :first, :second, :third].each do |name|
+  colors = [:owner, :first, :second, :third].map do |name|
     using_session(@concurrency_sessions.fetch(name)) do
       expect(concurrency_connected?).to be(true)
+      page.evaluate_script("document.querySelector('#owner-avatar').style.getPropertyValue('--collaborator-color')")
     end
   end
+  expect(colors).to contain_exactly("var(--blue)", "#6f56a5", "#167f78", "#b85c2b")
   using_session(@concurrency_sessions[:first]) do
     within_window(@concurrency_duplicate_tab) do
       expect(concurrency_connected?).to be(true)
+      expect(page.evaluate_script("document.querySelector('#owner-avatar').style.getPropertyValue('--collaborator-color')")).to eq(colors[1])
     end
   end
 end

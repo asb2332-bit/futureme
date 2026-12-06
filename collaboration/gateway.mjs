@@ -380,14 +380,18 @@ export class ConnectionRegistry {
   }
 
   admit(connection, ownerId) {
-    const collaborators = new Set(
+    const collaborators = new Map(
       [...(this.byCapsule.get(connection.capsuleId) || [])]
-        .filter((client) => String(client.userId) !== String(ownerId))
-        .map((client) => String(client.userId))
+        .filter((client) => client.colorIndex > 0)
+        .map((client) => [String(client.userId), client.colorIndex])
     );
-    if (String(connection.userId) !== String(ownerId) && !collaborators.has(String(connection.userId)) && collaborators.size >= 3) {
+    const usedColors = new Set(collaborators.values());
+    const colorIndex = String(connection.userId) === String(ownerId) ? 0 :
+      collaborators.get(String(connection.userId)) ?? [1, 2, 3].find((index) => !usedColors.has(index));
+    if (colorIndex === undefined) {
       throw new ClientError("This capsule already has three collaborators");
     }
+    connection.colorIndex = colorIndex;
     this.add(connection);
   }
 
@@ -552,7 +556,7 @@ export async function startGateway(config = configFromEnvironment()) {
               return sync;
             });
             authenticated = true;
-            if (!safeJsonSend(socket, { type: "sync", protocol: 2, activity: true, state: Buffer.from(sync.state).toString("base64"), revision: sync.revision })) throw new ClientError("Connection closed");
+            if (!safeJsonSend(socket, { type: "sync", protocol: 2, activity: true, colorIndex: connection.colorIndex, state: Buffer.from(sync.state).toString("base64"), revision: sync.revision })) throw new ClientError("Connection closed");
             leaseTimer = setInterval(() => {
               const current = connection;
               if (!current) return;
@@ -586,7 +590,7 @@ export async function startGateway(config = configFromEnvironment()) {
             if (sender !== connection) return;
             await store.authorizeAndSend(sender.capsuleId, sender.userId, () => true);
             await registry.broadcast(sender.capsuleId, sender,
-              { type: "activity", userId: sender.userId, email: sender.email, action: message.action, block: message.block },
+              { type: "activity", userId: sender.userId, email: sender.email, action: message.action, block: message.block, colorIndex: sender.colorIndex },
               (capsuleId, userId, send) => store.authorizeAndSend(capsuleId, userId, send));
           });
         } catch (error) {

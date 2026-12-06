@@ -233,6 +233,7 @@ test("Postgres-backed gateway merges edits and identifies the active editors in 
     const third = await connect(port, "title-third-editor");
     assert.equal(owner.sync.activity, true);
     assert.equal(second.sync.activity, true);
+    assert.deepEqual([owner, collaborator, second, third].map((client) => client.sync.colorIndex), [0, 1, 2, 3]);
     const activities = on(owner.socket, "message", { signal: AbortSignal.timeout(5000) });
     collaborator.socket.send(JSON.stringify({ type: "activity", action: "dragging", block: "title", userId: userIds[0], email: emails[0] }));
     second.socket.send(JSON.stringify({ type: "activity", action: "typing", block: "title" }));
@@ -243,9 +244,9 @@ test("Postgres-backed gateway merges edits and identifies the active editors in 
       if (received.length === 3) break;
     }
     assert.deepEqual(received.sort((a, b) => a.userId - b.userId), [
-      { type: "activity", userId: Number(userIds[1]), email: emails[1], action: "dragging", block: "title" },
-      { type: "activity", userId: Number(userIds[2]), email: emails[2], action: "typing", block: "title" },
-      { type: "activity", userId: Number(userIds[3]), email: emails[3], action: "dragging", block: "message" }
+      { type: "activity", userId: Number(userIds[1]), email: emails[1], action: "dragging", block: "title", colorIndex: collaborator.sync.colorIndex },
+      { type: "activity", userId: Number(userIds[2]), email: emails[2], action: "typing", block: "title", colorIndex: second.sync.colorIndex },
+      { type: "activity", userId: Number(userIds[3]), email: emails[3], action: "dragging", block: "message", colorIndex: third.sync.colorIndex }
     ]);
     const revision = await pool.query("SELECT revision FROM capsule_collaboration_documents WHERE capsule_id = $1", [capsuleId]);
     assert.equal(Number(revision.rows[0].revision), 2);

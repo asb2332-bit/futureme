@@ -144,13 +144,16 @@ test("registry reserves the owner slot and frees collaborator slots by account",
   registry.admit(first, 1);
   registry.admit(second, 1);
   registry.admit(third, 1);
+  assert.deepEqual([owner, first, second, third].map((client) => client.colorIndex), [0, 1, 2, 3]);
   assert.throws(() => registry.admit(fourth, 1), /three collaborators/);
 
   // A second tab for an admitted account does not consume another slot.
   const firstTab = connection(2);
   registry.admit(firstTab, 1);
+  assert.equal(firstTab.colorIndex, first.colorIndex);
   registry.remove(third);
   assert.doesNotThrow(() => registry.admit(fourth, 1));
+  assert.equal(fourth.colorIndex, third.colorIndex);
 
   // A removed editor is evicted before capacity is calculated for the next join.
   registry.removeRevoked(7, 1, new Set(["2", "5"]));
