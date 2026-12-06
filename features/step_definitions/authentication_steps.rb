@@ -21,7 +21,7 @@ end
 
 When('I give the capsule design the title {string} and theme {string}') do |title, theme|
   fill_in 'Title', with: title
-  select theme, from: 'Theme'
+  choose theme
 end
 
 Then('I am on the signup page') do
