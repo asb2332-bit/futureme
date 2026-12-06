@@ -12,6 +12,7 @@ Feature: Time capsules
     And I visit the new capsule page
     Then the creation flow starts with Set up followed by Write
     And I cannot continue without a title
+    And I can manage my capsules from setup
     When I fill in the title field with "A memory"
     Then I can continue to design
     When I fill in the title field with "   "

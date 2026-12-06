@@ -573,6 +573,10 @@ function sealTimeIsSchedulable() {
 function setGuestSealingGate(required) {
   $("#seal-login-gate").dataset.loginRequired = String(required);
 }
+function setManageCapsulesGate(required) {
+  document.querySelectorAll(".manage-capsules-gate").forEach((gate) => { gate.dataset.loginRequired = String(required); });
+  document.querySelectorAll("[data-manage-capsules]").forEach((button) => { button.disabled = required; });
+}
 function setGuestRecipientGate(required) {
   $("#recipient-login-gate").dataset.loginRequired = String(required);
   $("#recipient-email").disabled = required;
@@ -1120,6 +1124,7 @@ sealButton.addEventListener("click", () => scheduleSeal().catch((error) => { set
 $("#guest-login").addEventListener("click", () => saveGuestDraft().finally(() => location.assign("/login?return_to=/create.html")));
 cancelSealButton.addEventListener("click", () => cancelSealSchedule().catch((error) => { formErrors.textContent = error.message; }));
 document.querySelectorAll("[data-show-step]").forEach((button) => button.addEventListener("click", () => showStep(button.dataset.showStep, true)));
+document.querySelectorAll("[data-manage-capsules]").forEach((button) => button.addEventListener("click", () => { location.assign("/archive.html"); }));
 $("#invite-collaborator").addEventListener("click", () => {
   const input = $("#collaborator-email"); const email = input.value.trim().toLowerCase();
   if (!email || !input.checkValidity()) return $("#collaborator-error").textContent = "Enter a valid email address.";
@@ -1150,6 +1155,7 @@ Promise.all([window.futuremeSession, window.guestDraft.load().catch(() => null)]
   $("#guest-login").hidden = signedIn;
   $("#open-collaborate").hidden = !signedIn;
   setGuestSealingGate(!signedIn);
+  setManageCapsulesGate(!signedIn);
   setGuestRecipientGate(!signedIn);
   accountEmail = session.user?.email_address || "";
   if (!editingCapsuleId) {

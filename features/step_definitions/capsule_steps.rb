@@ -48,6 +48,16 @@ Then('I cannot continue without a title') do
   expect(page).to have_no_css('#title-required-help', visible: true)
 end
 
+Then('I can manage my capsules from setup') do
+  expect(page).to have_button('Manage capsules', disabled: false)
+end
+
+Then('I am told to log in before managing capsules') do
+  expect(page).to have_button('Manage capsules', disabled: true)
+  find('#step-collaborate .manage-capsules-gate').hover
+  expect(page).to have_css('.manage-capsules-tooltip', text: 'You must log in to manage capsules.', visible: true)
+end
+
 When('I fill in the title field with {string}') do |title|
   fill_in 'title-input', with: title
 end
@@ -110,6 +120,10 @@ end
 
 When('I visit the new capsule page') do
   find('.hero').click_link 'Create a capsule'
+end
+
+When('I visit the new capsule page as a guest') do
+  visit '/create.html'
 end
 
 When('I fill in {string} with {string}') do |field, value|

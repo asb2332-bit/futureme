@@ -124,6 +124,10 @@
           </div>
 
           <div class="step-actions end">
+            <span class="manage-capsules-gate" data-login-required="true">
+              <button type="button" class="btn quiet" data-manage-capsules disabled>Manage capsules</button>
+              <span class="manage-capsules-tooltip" role="tooltip">You must log in to manage capsules.</span>
+            </span>
             <div class="title-gated-next" data-disabled="true" tabindex="0" role="group" aria-label="Next: Write unavailable" aria-describedby="title-required-help">
               <button type="button" class="btn primary" data-show-step="write" disabled>Next: Write →</button>
               <span id="title-required-help" role="tooltip">Enter a title before writing your message.</span>
@@ -329,7 +333,10 @@
 
           <div class="step-actions start">
             <button type="button" class="btn quiet" data-show-step="design"><span aria-hidden="true">←</span> Back to Design</button>
-            <a class="btn quiet" href="/archive.html">Manage capsules</a>
+            <span class="manage-capsules-gate" data-login-required="true">
+              <button type="button" class="btn quiet" data-manage-capsules disabled>Manage capsules</button>
+              <span class="manage-capsules-tooltip" role="tooltip">You must log in to manage capsules.</span>
+            </span>
           </div>
         </section>
       </section>
