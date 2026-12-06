@@ -43,3 +43,5 @@ env.txt
 
 # /html_for_plan html files for visualization
 /html_for_plan     
+
+*.pptx

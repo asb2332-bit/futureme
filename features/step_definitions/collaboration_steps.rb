@@ -108,7 +108,7 @@ Given("an owner and accepted collaborator are signed in to a shared draft") do
     expect(page).to have_current_path("/create.html?id=#{@collaboration_capsule.id}")
     wait_for_collaboration
     expect(page).not_to have_css(".create-steps [data-show-step='deliver']", visible: :visible)
-    expect(page).not_to have_button("Seal automatically in 5 minutes", visible: :visible)
+    expect(page).not_to have_button("Schedule sealing", visible: :visible)
   end
 
   expect(@collaboration_capsule.capsule_editors.where(user: @collaboration_editor)).to exist
@@ -152,7 +152,7 @@ When("the owner seals the shared draft") do
   using_session(:collaboration_owner) do
     find(".create-steps [data-show-step='deliver']").click
     set_unlock_time(1.day.from_now)
-    click_button "Seal automatically in 5 minutes"
+    click_button "Schedule sealing"
     expect(page).to have_content("will seal automatically", wait: 10)
   end
   @collaboration_capsule.reload.update!(seal_at: 1.second.ago)
@@ -169,13 +169,19 @@ Then("the collaborator can no longer persist {string}") do |message|
 end
 
 def set_unlock_time(value)
-  page.execute_script(<<~JS, value.strftime("%Y-%m-%d"), value.strftime("%H:%M"))
+  page.execute_script(<<~JS, value.strftime("%Y-%m-%d"), value.strftime("%H:%M"), 10.minutes.from_now.strftime("%Y-%m-%dT%H:%M"))
     const date = document.querySelector("#unlock-date");
     const time = document.querySelector("#unlock-time");
     date.value = arguments[0];
     date.dispatchEvent(new Event("change", { bubbles: true }));
     time.value = arguments[1];
     time.dispatchEvent(new Event("change", { bubbles: true }));
+    const sealDate = document.querySelector("#seal-schedule-date");
+    const sealTime = document.querySelector("#seal-schedule-time");
+    sealDate.value = arguments[2].slice(0, 10);
+    sealDate.dispatchEvent(new Event("change", { bubbles: true }));
+    sealTime.value = arguments[2].slice(11, 16);
+    sealTime.dispatchEvent(new Event("change", { bubbles: true }));
   JS
 end
 
@@ -234,8 +240,8 @@ When("the owner adds a recipient and seals the shared draft") do
     click_button "Add recipient"
     expect(page).to have_content(@collaboration_recipient_email)
     set_unlock_time(1.day.from_now)
-    expect(find_button("Seal automatically in 5 minutes")).not_to be_disabled
-    click_button "Seal automatically in 5 minutes"
+    expect(find_button("Schedule sealing")).not_to be_disabled
+    click_button "Schedule sealing"
     expect(page).to have_content("will seal automatically", wait: 10)
   end
   @collaboration_capsule.reload.update!(seal_at: 1.second.ago)

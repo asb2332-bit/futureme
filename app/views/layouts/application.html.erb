@@ -7,11 +7,12 @@
   <%= csp_meta_tag %>
   <link rel="stylesheet" href="/app.css?v=sticky-nav-1">
   <link rel="stylesheet" href="/auth.css?v=sticky-nav-1">
+  <script src="/logout.js?v=clear-guest-draft-1" defer></script>
 </head>
 <body>
   <div class="stripe" aria-hidden="true"></div>
   <main class="app account-shell">
-    <nav class="site-nav"><a class="logo" href="/"><span class="mark" aria-hidden="true">FM</span>FutureMe</a>
+    <nav class="site-nav"><a class="logo" href="/archive.html"><span class="mark" aria-hidden="true">FM</span>FutureMe</a>
       <% if current_user %>
         <span class="account-nav"><span class="account-name" title="<%= current_user.email_address %>"><%= current_user.account_name %></span><%= button_to "Log out", logout_path %></span>
       <% end %>

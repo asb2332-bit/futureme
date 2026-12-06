@@ -3,6 +3,9 @@
   const status = document.querySelector("#drive-status");
 
   const errorBox = document.querySelector("#drive-error");
+  const gate = document.querySelector("#drive-import-gate");
+  const tooltip = document.querySelector("#drive-import-tooltip");
+  const blocked = (message) => { button.disabled = true; gate.dataset.disabled = "true"; tooltip.textContent = message; };
 
   const storageKey = "futureme.drive.connection";
   let connection;
@@ -81,8 +84,9 @@
 
   try {
     const { google_drive: config, user } = await window.futuremeSession;
-    if (!user) return;
+    if (!user) { blocked("Log in to import from Google Drive."); return; }
     if (!config?.client_id || !config.picker_key || !config.project_number) {
+      blocked("Google Drive import has not been configured.");
       showError("Google Drive import needs setup.", false);
       return;
     }
@@ -132,6 +136,7 @@
       }
     });
     button.disabled = false;
+    delete gate.dataset.disabled;
     button.addEventListener("click", () => {
       button.disabled = true;
       status.textContent = "";
@@ -147,6 +152,7 @@
       }
     });
   } catch {
+    blocked("Google Drive could not load. Refresh to retry.");
     showError("Google Drive could not load. Refresh to retry.", false);
   }
 })();

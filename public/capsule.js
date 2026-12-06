@@ -10,12 +10,16 @@ function backLink() {
   return '<a class="back" href="/">← All capsules</a>';
 }
 
+function sealedAt(capsule) {
+  return capsule.seal_at || capsule.created_at;
+}
+
 function showSealedToast(capsule) {
   if (!justSealed) return;
   justSealed = false;
   toast.className = "toast";
   toast.setAttribute("role", "status");
-  toast.textContent = `Sealed. Opens ${Postal.formatDay(capsule.unlock_at)}.`;
+  toast.textContent = `Sealed. Opens ${Postal.formatDate(capsule.unlock_at)}.`;
   history.replaceState(null, "", `/capsule.html?id=${encodeURIComponent(capsule.id)}`);
 }
 
@@ -67,9 +71,9 @@ function showLocked(capsule, csrfToken) {
         </div>
         <dl class="facts">
           <dt>Unlocks</dt><dd>${esc(Postal.formatDate(capsule.unlock_at))}</dd>
-          <dt>Sealed</dt><dd>${esc(Postal.formatDay(capsule.created_at))}</dd>
+          <dt>Sealed</dt><dd>${esc(Postal.formatDate(sealedAt(capsule)))}</dd>
           <dt>Inside</dt><dd>${esc(Postal.insideText(capsule.contents))}</dd>
-          <dt>From</dt><dd>${capsule.owner ? "You" : "Another FutureMe user"}</dd>
+          <dt>From</dt><dd>${esc(capsule.owner ? "You" : capsule.owner_name || "Another FutureMe user")}</dd>
         </dl>
         <div class="row">
           <button type="button" class="btn sm quiet" id="copy-link">Copy link</button>
@@ -128,10 +132,10 @@ function showReady(capsule) {
       <div class="info">
         <span class="chip ready">${Postal.openSvg}Ready to open</span>
         <h2>The wait is over.</h2>
-        <p class="lead">“${esc(capsule.title)}” has been sealed since ${esc(Postal.formatDay(capsule.created_at))}. Break the seal when you're ready to read it.</p>
+        <p class="lead">“${esc(capsule.title)}” has been sealed since ${esc(Postal.formatDate(sealedAt(capsule)))}. Break the seal when you're ready to read it.</p>
         <dl class="facts">
           <dt>Unlocked</dt><dd>${esc(Postal.formatDate(capsule.unlock_at))}</dd>
-          <dt>Sealed</dt><dd>${esc(Postal.formatDay(capsule.created_at))}</dd>
+          <dt>Sealed</dt><dd>${esc(Postal.formatDate(sealedAt(capsule)))}</dd>
           <dt>Inside</dt><dd>${esc(Postal.insideText(capsule.contents))}</dd>
           <dt>From</dt><dd>You</dd>
         </dl>
@@ -305,9 +309,9 @@ function showOpened(capsule) {
       <div class="info">
         <span class="chip open">${Postal.openSvg}Unlocked</span>
         <h2>${writtenAgo(capsule)}</h2>
-        <p class="lead">${capsule.owner ? "You sealed" : "Someone shared"} “${esc(capsule.title)}” on ${esc(Postal.formatDay(capsule.created_at))} and it waited until ${esc(Postal.formatDay(capsule.unlock_at))}.</p>
+        <p class="lead">${esc(capsule.owner ? "You" : capsule.owner_name || "Someone")} shared “${esc(capsule.title)}” on ${esc(Postal.formatDate(sealedAt(capsule)))} and waited until ${esc(Postal.formatDate(capsule.unlock_at))}.</p>
         <dl class="facts">
-          <dt>Sealed</dt><dd>${esc(Postal.formatDay(capsule.created_at))}</dd>
+          <dt>Sealed</dt><dd>${esc(Postal.formatDate(sealedAt(capsule)))}</dd>
           <dt>Unlocked</dt><dd>${esc(Postal.formatDate(capsule.unlock_at))}</dd>
           <dt>Inside</dt><dd>${esc(Postal.insideText(capsule.contents))}</dd>
         </dl>

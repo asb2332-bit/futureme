@@ -6,25 +6,27 @@
   <meta name="description" content="Write, design, and seal a digital time capsule for a future day.">
   <title>Create a capsule · FutureMe</title>
   <link rel="preload" href="/fonts/young-serif-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app.css?v=personal-preview-1">
+  <link rel="stylesheet" href="/app.css?v=guest-draft-9">
   <link rel="stylesheet" href="/auth.css?v=sticky-nav-1">
-  <script src="/auth.js?v=sticky-nav-1" defer></script>
+  <script src="/auth.js?v=login-only-1" defer></script>
+  <script src="/logout.js?v=clear-guest-draft-1" defer></script>
   <script src="/postal.js?v=frontend-port-1" defer></script>
-  <script src="/drive-import.js" defer></script>
+  <script src="/drive-import.js?v=drive-tooltip-1" defer></script>
   <script src="/create-poster.js?v=live-editor-labels-1" defer></script>
   <script src="/create-collaboration.js?v=live-editor-labels-1" defer></script>
-  <script src="/capsule-messages.js?v=personal-preview-1" defer></script>
-  <script src="/create.js?v=personal-preview-1" defer></script>
+  <script src="/capsule-messages.js?v=login-tooltip-1" defer></script>
+  <script src="/guest-draft.js" defer></script>
+  <script src="/create.js?v=guest-draft-22" defer></script>
   <script src="/recipient-preview.js" defer></script>
 </head>
 <body>
   <div class="stripe" aria-hidden="true"></div>
   <div id="saving-overlay" class="saving-overlay" hidden role="status" aria-live="polite">
-    <div class="saving-card"><span class="saving-spinner" aria-hidden="true"></span><strong>Scheduling your capsule…</strong><span>Saving the seal schedule.</span></div>
+    <div class="saving-card"><span class="saving-spinner" aria-hidden="true"></span><strong id="saving-title">Scheduling your capsule…</strong><span id="saving-detail">Saving the seal schedule.</span></div>
   </div>
   <main class="app create-app" id="main-content">
     <header class="site-nav create-nav">
-      <a class="logo" href="/"><span class="mark" aria-hidden="true">FM</span>FutureMe</a>
+      <a class="logo" href="/archive.html"><span class="mark" aria-hidden="true">FM</span>FutureMe</a>
       <div class="nav-actions">
         <a id="cancel-edit" class="back" href="/">Cancel</a>
         <span class="account-nav"><a href="/login">Log in</a></span>
@@ -36,12 +38,11 @@
         <p class="eyebrow">New time capsule</p>
         <h1 id="create-title">Create something worth reopening.</h1>
       </div>
-      <p>Invite the people shaping this memory, write it together, then choose the day it returns.</p>
     </section>
 
     <nav class="create-steps" aria-label="Capsule creation steps">
-      <button type="button" class="step-tab" data-show-step="collaborate" aria-label="Collaborate" aria-current="step">
-        <span class="step-number">01</span><span><strong>Collaborate</strong><small>Invite your people</small></span>
+      <button type="button" class="step-tab" data-show-step="collaborate" aria-label="Set up" aria-current="step">
+        <span class="step-number">01</span><span><strong>Set up</strong><small>Title and invite</small></span>
       </button>
       <button type="button" class="step-tab" data-show-step="write" aria-label="Write">
         <span class="step-number">02</span><span><strong>Write</strong><small>Your message</small></span>
@@ -61,6 +62,7 @@
         <span id="collaboration-status" role="status" hidden></span><span id="presence-activity">Your editing session</span>
       </div>
       <button type="button" class="presence-invite" id="open-collaborate" data-show-step="collaborate">Invite</button>
+      <button type="button" class="btn primary sm presence-login" id="guest-login" hidden>Log in to save</button>
       <span class="visually-hidden" id="collaboration-announcement" role="status" aria-live="polite"></span>
     </section>
 
@@ -71,11 +73,18 @@
 
         <section class="flow-panel" id="step-collaborate" data-step="collaborate" aria-labelledby="collaborate-heading">
           <div class="flow-heading">
-            <p class="eyebrow">Step 1 of 4 · Optional</p>
-            <h2 id="collaborate-heading" tabindex="-1">Create it together.</h2>
-            <p>Invite collaborators now or come back later. Everyone you add can shape the words and design before the capsule is sealed.</p>
+            <p class="eyebrow">Step 1 of 4</p>
+            <h2 id="collaborate-heading" tabindex="-1">Set up your capsule.</h2>
+            <p>Give it a title, then invite collaborators now or come back later. Everyone you add can shape the words and design before the capsule is sealed.</p>
             <p class="owner-authority">The owner controls removal, delivery settings, and sealing.</p>
           </div>
+
+          <label class="fld" id="title-field" for="title-input">
+            <span class="field-label-row"><span>Title</span><span class="field-activity-list" id="title-activity" hidden></span></span>
+            <input id="title-input" aria-label="Title" type="text" maxlength="120" placeholder="A note for graduation day" autocomplete="off">
+            <span class="field-meta"><span>Shown on the sealed envelope</span><span id="title-count">0 / 120</span></span>
+            <span class="msg" id="title-error" hidden></span>
+          </label>
 
           <section class="collaborator-owner" aria-label="Your account">
             <span class="collaborator-avatar is-owner" id="owner-avatar" aria-hidden="true">ME</span>
@@ -92,7 +101,10 @@
             <label class="fld collaborator-field" for="collaborator-email">Collaborator email
               <span class="collaborator-entry">
                 <input id="collaborator-email" type="email" placeholder="friend@example.com" autocomplete="email" aria-describedby="collaborator-help collaborator-error">
-                <button type="button" class="btn collaborator-add" id="invite-collaborator">Add collaborator</button>
+                <span id="collaborator-login-gate" class="collaborator-login-gate">
+                  <button type="button" class="btn collaborator-add" id="invite-collaborator">Add collaborator</button>
+                  <span class="collaborator-login-tooltip" role="tooltip">Log in to use collaboration.</span>
+                </span>
               </span>
               <span class="msg" id="collaborator-error" role="alert"></span>
             </label>
@@ -111,9 +123,15 @@
             <p>Invitations are sent when your draft has a title.</p>
           </div>
 
-          <div class="step-actions">
-            <button type="button" class="btn quiet" data-show-step="write">Continue alone</button>
-            <button type="button" class="btn primary" data-show-step="write">Next: Write <span aria-hidden="true">→</span></button>
+          <div class="step-actions end">
+            <span class="manage-capsules-gate" data-login-required="true">
+              <button type="button" class="btn quiet" data-manage-capsules disabled>Manage capsules</button>
+              <span class="manage-capsules-tooltip" role="tooltip">You must log in to manage capsules.</span>
+            </span>
+            <div class="title-gated-next" data-disabled="true" tabindex="0" role="group" aria-label="Next: Write unavailable" aria-describedby="title-required-help">
+              <button type="button" class="btn primary" data-show-step="write" disabled>Next: Write →</button>
+              <span id="title-required-help" role="tooltip">Enter a title before writing your message.</span>
+            </div>
           </div>
         </section>
 
@@ -125,12 +143,6 @@
           </div>
 
           <div class="form-stack">
-            <label class="fld" id="title-field" for="title-input">
-              <span class="field-label-row"><span>Title</span><span class="field-activity-list" id="title-activity" hidden></span></span>
-              <input id="title-input" aria-label="Title" type="text" maxlength="120" placeholder="A note for graduation day" autocomplete="off">
-              <span class="field-meta"><span>Shown on the sealed envelope</span><span id="title-count">0 / 120</span></span>
-              <span class="msg" id="title-error" hidden></span>
-            </label>
             <label class="fld" id="message-field" for="message-input">
               <span class="field-label-row"><span id="public-message-label">Public message</span><span class="field-activity-list" id="message-activity" hidden></span></span>
               <textarea id="message-input" rows="6" placeholder="Write a message together…" aria-labelledby="public-message-label"></textarea>
@@ -142,7 +154,10 @@
                 <textarea id="personal-message" rows="6" maxlength="10000" placeholder="Write your own message…" aria-describedby="personal-message-visibility"></textarea>
               </label>
               <div class="message-section-actions">
-                <button type="button" class="btn quiet sm" id="share-personal-message" disabled>Show to collaborators</button>
+                <span id="personal-message-login-gate" class="personal-message-login-gate">
+                  <button type="button" class="btn quiet sm" id="share-personal-message" disabled>Show to collaborators</button>
+                  <span class="personal-message-login-tooltip" role="tooltip">Log in to use collaboration.</span>
+                </span>
                 <span id="personal-message-visibility" role="status">Private while you edit</span>
               </div>
               <p class="msg" id="personal-message-error" role="alert" hidden></p>
@@ -155,12 +170,8 @@
           </div>
 
           <div class="step-actions end">
-            <span class="draft-state" id="draft-state">Kept while you move between steps</span>
-            <button type="button" class="btn quiet" data-show-step="collaborate"><span aria-hidden="true">←</span> Collaborators</button>
-            <div class="title-gated-next" data-disabled="true" tabindex="0" role="group" aria-label="Next: Design unavailable" aria-describedby="title-required-help">
-              <button type="button" class="btn primary" data-show-step="design" disabled>Next: Design →</button>
-              <span id="title-required-help" role="tooltip">Enter a title before continuing to Design.</span>
-            </div>
+            <button type="button" class="btn quiet" data-show-step="collaborate"><span aria-hidden="true">←</span> Back to Set up</button>
+            <button type="button" class="btn primary" data-show-step="design">Next: Design <span aria-hidden="true">→</span></button>
           </div>
         </section>
 
@@ -219,7 +230,10 @@
               <label class="btn sm quiet" for="capsule-audio">Add audio<input class="sr-file" id="capsule-audio" name="audio" type="file" accept="audio/*" multiple></label>
               <label class="btn sm quiet" for="capsule-video">Add videos<input class="sr-file" id="capsule-video" name="video" type="file" accept="video/*" multiple></label>
             </div>
-          <button id="drive-import" class="btn sm quiet" type="button" disabled>Add from Google Drive</button>
+          <span id="drive-import-gate" class="drive-import-gate">
+            <button id="drive-import" class="btn sm quiet" type="button" disabled>Add from Google Drive</button>
+            <span id="drive-import-tooltip" class="drive-import-tooltip" role="tooltip"></span>
+          </span>
           <small id="drive-status" role="status"></small>
           <p id="drive-error" role="alert"></p>
           <ul id="document-list" aria-label="Previously attached documents"></ul>
@@ -244,6 +258,16 @@
             <h2 id="deliver-heading" tabindex="-1">Choose the day.</h2>
             <p>Pick when the seal can be broken. You can come back any time before then to watch the countdown.</p>
           </div>
+
+          <section class="control-group delivery-date" aria-labelledby="seal-at-heading">
+            <h3 id="seal-at-heading">When should editing end?</h3>
+            <div class="two">
+              <label class="fld">Seal date<input id="seal-schedule-date" type="date"></label>
+              <label class="fld">Seal time<select id="seal-schedule-time"><option value="">Choose a date first</option></select></label>
+            </div>
+            <input id="seal-schedule-at" type="hidden">
+            <small>Choose a time at least five minutes from now so collaborators can finish editing.</small>
+          </section>
 
           <section class="control-group delivery-date" aria-labelledby="date-heading">
             <h3 id="date-heading">When should it open?</h3>
@@ -271,7 +295,10 @@
               <label class="fld recipient-field" for="recipient-email">Recipient email
                 <span class="recipient-entry">
                   <input id="recipient-email" type="email" placeholder="friend@example.com" autocomplete="email" aria-describedby="recipient-help recipient-error">
-                  <button type="button" class="btn recipient-add" id="add-recipient">Add recipient</button>
+                  <span id="recipient-login-gate" class="recipient-login-gate">
+                    <button type="button" class="btn recipient-add" id="add-recipient">Add recipient</button>
+                    <span class="recipient-login-tooltip" role="tooltip">Log in to add recipients.</span>
+                  </span>
                 </span>
                 <span class="msg" id="recipient-error" role="alert"></span>
               </label>
@@ -297,17 +324,24 @@
             </dl>
             <ul class="review-collaborator-list" id="review-collaborator-list" aria-label="Collaborators in this capsule"></ul>
             <p class="seal-warning"><strong>Sealing is final.</strong> Editing ends for everyone, and the message and design cannot be changed afterward.</p>
-            <button type="button" class="btn seal" id="seal-capsule"><span class="dot" aria-hidden="true">FM</span>Seal automatically in 5 minutes</button>
+            <span id="seal-login-gate" class="seal-login-gate">
+              <button type="button" class="btn seal" id="seal-capsule"><span class="dot" aria-hidden="true">FM</span>Schedule sealing</button>
+              <span class="seal-login-tooltip" role="tooltip">Log in to schedule sealing.</span>
+            </span>
             <button id="cancel-seal-schedule" class="btn quiet" type="button" hidden>Cancel scheduled seal</button>
           </section>
 
           <div class="step-actions start">
             <button type="button" class="btn quiet" data-show-step="design"><span aria-hidden="true">←</span> Back to Design</button>
+            <span class="manage-capsules-gate" data-login-required="true">
+              <button type="button" class="btn quiet" data-manage-capsules disabled>Manage capsules</button>
+              <span class="manage-capsules-tooltip" role="tooltip">You must log in to manage capsules.</span>
+            </span>
           </div>
         </section>
       </section>
 
-      <aside class="preview-column" aria-label="Capsule sidebar">
+      <aside id="live-preview" class="preview-column" aria-label="Capsule sidebar">
         <section class="message-sections sidebar-messages" id="shared-message-sections" aria-labelledby="shared-messages-heading" hidden>
           <h3 id="shared-messages-heading">Shared by collaborators</h3>
           <div id="shared-message-list" class="message-section-list" role="region" aria-label="Shared messages" tabindex="0"></div>
@@ -340,6 +374,11 @@
       <h2 id="seal-notice-title">This capsule is scheduled to seal</h2>
       <p id="seal-notice-message" role="status" aria-live="polite"></p>
       <form method="dialog"><button class="btn primary">Continue editing</button></form>
+    </dialog>
+    <dialog id="draft-error-notice" class="confirmation-dialog" aria-labelledby="draft-error-notice-title">
+      <h2 id="draft-error-notice-title">Can’t create your capsule yet</h2>
+      <p id="draft-error-notice-message" role="alert"></p>
+      <button id="draft-error-action" class="btn primary" type="button">Got it</button>
     </dialog>
     <dialog id="delete-capsule-confirm" class="confirmation-dialog" aria-labelledby="delete-capsule-confirm-title">
       <h2 id="delete-capsule-confirm-title">Delete this capsule?</h2>

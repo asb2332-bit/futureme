@@ -34,5 +34,6 @@ Rails.application.routes.draw do
     end
   end
 
-  root to: redirect("/index.html")
+  get "/index.html", to: redirect("/archive.html")
+  root to: redirect("/create.html")
 end

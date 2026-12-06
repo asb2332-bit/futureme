@@ -1,5 +1,5 @@
 class DueCapsuleSealer
-  POLL_INTERVAL = 15.seconds
+  POLL_INTERVAL = 1.second
 
   def self.run
     loop do

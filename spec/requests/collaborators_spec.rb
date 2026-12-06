@@ -19,7 +19,7 @@ RSpec.describe 'Capsule collaborators', type: :request do
     mail = ActionMailer::Base.deliveries.last
     expect(mail.to).to eq([editor.email_address])
     expect(mail.subject).to include('invited to edit')
-    expect(mail.body.decoded).to include(owner.email_address, collaborator_invitation_path(token))
+    expect(mail.text_part.body.decoded).to include(owner.email_address, collaborator_invitation_path(token))
     expect(capsule.recipients).to be_empty
 
     post logout_path

@@ -3,6 +3,9 @@ const formErrors = $("#form-errors");
 const unlockAtInput = $("#unlock-at");
 const unlockDateInput = $("#unlock-date");
 const unlockTimeInput = $("#unlock-time");
+const sealScheduleAtInput = $("#seal-schedule-at");
+const sealScheduleDateInput = $("#seal-schedule-date");
+const sealScheduleTimeInput = $("#seal-schedule-time");
 const presetInput = $("#theme-preset");
 const backgroundInput = $("#background-color");
 const accentInput = $("#accent-color");
@@ -21,6 +24,9 @@ const sealScheduleStatus = $("#seal-schedule-status");
 const sealNotice = $("#seal-notice");
 const sealNoticeMessage = $("#seal-notice-message");
 const savingOverlay = $("#saving-overlay");
+const draftErrorNotice = $("#draft-error-notice");
+const draftErrorNoticeMessage = $("#draft-error-notice-message");
+const draftErrorAction = $("#draft-error-action");
 let editingCapsuleId = new URLSearchParams(location.search).get("id");
 let capsuleVersion;
 let owner = true;
@@ -60,6 +66,12 @@ const queuedText = new Map();
 const posterCompositions = new Map();
 const composingInputs = new Set();
 const deferredInputSync = new Map();
+let signedIn = false;
+let guestPoster;
+let guestMedia = [];
+let guestDraftLoaded = false;
+let guestMigrationPromise;
+let guestDraftSave = Promise.resolve();
 
 const defaults = {
   theme: { background_color: "#E3E7DF", accent_color: "#202923", font: "sans" },
@@ -77,11 +89,16 @@ const themePresets = {
 };
 
 function uuid() { return crypto.randomUUID(); }
+function normalizeGuestPoster(value = {}) {
+  return { schema: 2, title: value.title || "", theme: { ...defaults.theme, ...(value.theme || {}) }, blocks: { ...structuredClone(defaults.blocks), ...(value.blocks || {}) }, deleted: { ...(value.deleted || {}) } };
+}
 function poster() {
-  if (!collaboration?.synced) return legacyPoster();
+  if (!collaboration?.synced) return guestPoster ? { ...normalizeGuestPoster(guestPoster), title: titleText } : legacyPoster();
   const root = collaboration.poster;
-  const blocks = {};
+  const blocks = structuredClone(defaults.blocks);
+  let hasStoredBlocks = false;
   root.get("blocks")?.forEach((block, id) => {
+    hasStoredBlocks = true;
     const value = {};
     block.forEach((field, key) => { value[key] = field instanceof window.CapsuleCollaboration.Y.Text ? field.toString() : field; });
     blocks[id] = value;
@@ -90,7 +107,7 @@ function poster() {
   root.get("theme")?.forEach((value, key) => { theme[key] = value; });
   const deleted = {};
   root.get("deleted")?.forEach((value, id) => { deleted[id] = value; });
-  blocks.icon ||= { ...defaults.blocks.icon };
+  if (!hasStoredBlocks) Object.keys(defaults.blocks).forEach((id) => { delete deleted[id]; });
   return { schema: root.get("schema"), title: root.get("title")?.toString() || "", theme, blocks, deleted };
 }
 function legacyPoster() {
@@ -104,6 +121,28 @@ function legacyPoster() {
     blocks[block.id || `legacy-${index}`] = { ...block, kind, visible: true, z: index + 3, attachment_id: block.attachment_id };
   });
   return { schema: 2, title: titleText, theme: { ...defaults.theme, ...(legacyDesign.theme || {}) }, blocks, deleted: {} };
+}
+function saveGuestDraft() {
+  if (editingCapsuleId || signedIn || !guestDraftLoaded) return guestDraftSave;
+  const snapshot = structuredClone({ title: titleText, message: messageText, poster: guestPoster, sealAt: sealScheduleAtInput.value, unlockAt: unlockAtInput.value, collaborators: collaboratorList, media: guestMedia });
+  guestDraftSave = guestDraftSave.catch(() => {}).then(() => window.guestDraft.save(snapshot)).catch(() => { formErrors.textContent = "Couldn’t save this draft locally. Free browser storage and try again."; });
+  return guestDraftSave;
+}
+function restoreGuestDraft(draft) {
+  const typedTitle = titleText;
+  const typedMessage = messageText;
+  if (!draft) {
+    if (!signedIn) {
+      guestPoster = normalizeGuestPoster({ title: typedTitle });
+    }
+    return;
+  }
+  titleText = typedTitle || draft.title || ""; messageText = typedMessage || draft.message || ""; guestPoster = normalizeGuestPoster(draft.poster);
+  guestPoster.title = titleText;
+  titleInput.value = titleText; messageInput.value = messageText;
+  setSealAt(draft.sealAt); setUnlockAt(draft.unlockAt); collaboratorList = draft.collaborators || [];
+  guestMedia = draft.media || [];
+  mediaManifest = guestMedia.map((item) => ({ id: item.id, kind: item.kind, filename: item.file.name, size: item.file.size, url: URL.createObjectURL(item.file) }));
 }
 function mediaUrls() { return Object.fromEntries(mediaManifest.map((item) => [item.id, item.url])); }
 function renderPoster() {
@@ -194,13 +233,18 @@ function transact(change, trackUndo = true) {
   return collaboration.transact(change, trackUndo);
 }
 function updateBlock(id, changes, mode) {
-  if (!collaboration?.synced) return;
+  if (!collaboration?.synced) {
+    if (!guestPoster) return;
+    guestPoster.blocks[id] = { ...(guestPoster.blocks[id] || {}), ...changes };
+    saveGuestDraft(); renderPoster();
+    return;
+  }
   const blocks = collaboration.poster.get("blocks");
   transact(() => {
     let block = blocks.get(id);
-    if (id === "icon" && !block) {
+    if (!block && defaults.blocks[id]) {
       block = new window.CapsuleCollaboration.Y.Map();
-      for (const [key, value] of Object.entries(defaults.blocks.icon)) block.set(key, value);
+      for (const [key, value] of Object.entries(defaults.blocks[id])) block.set(key, value);
       blocks.set(id, block);
     }
     if (block) Object.entries(changes).forEach(([key, value]) => block.set(key, value));
@@ -210,8 +254,16 @@ function updateBlock(id, changes, mode) {
 }
 function updateText(id, text) {
   collaboration?.reportActivity("typing", id);
-  if (id === "title") { titleText = text; titleInput.value = text; scheduleDraftCreation(); }
-  if (id === "message") { messageText = text; messageInput.value = text; }
+  if (id === "title") {
+    titleText = text; titleInput.value = text;
+    if (guestPoster) { guestPoster.title = text; guestPoster.deleted.title = false; guestPoster.blocks.title.visible = true; saveGuestDraft(); }
+    else scheduleDraftCreation();
+  }
+  if (id === "message") {
+    messageText = text; messageInput.value = text;
+    if (guestPoster) { guestPoster.deleted.message = false; guestPoster.blocks.message.visible = true; saveGuestDraft(); }
+    else if (collaboration?.synced) { ensureDefaultBlocks(); transact(() => { collaboration.poster.get("blocks").get("message").set("visible", true); collaboration.poster.get("deleted").delete("message"); }); }
+  }
   if (collaboration?.synced) collaboration.setText(id, text);
   else queuedText.set(id, text);
   renderPoster();
@@ -232,7 +284,10 @@ function finishPosterTextComposition(id, value) {
 }
 function updateTheme(key, value) {
   const theme = collaboration?.poster.get("theme");
-  if (!theme) return;
+  if (!theme) {
+    if (guestPoster) { guestPoster.theme[key] = value; saveGuestDraft(); renderPoster(); }
+    return;
+  }
   transact(() => theme.set(key, value));
   renderPoster();
 }
@@ -243,6 +298,12 @@ function updateMediaMetadata(id, { aspectRatio }) {
 }
 function addBlock(block) {
   const id = uuid();
+  if (!collaboration?.synced) {
+    if (!guestPoster) return;
+    guestPoster.blocks[id] = { visible: true, z: Math.max(0, ...Object.values(guestPoster.blocks).map((item) => item.z || 0)) + 1, rotation: 0, ...block };
+    selectedBlockId = id; saveGuestDraft(); renderPoster();
+    return;
+  }
   transact(() => {
     const value = new window.CapsuleCollaboration.Y.Map();
     Object.entries({ visible: true, z: Math.max(0, ...Object.values(poster().blocks).map((item) => item.z || 0)) + 1, rotation: 0, ...block }).forEach(([key, field]) => {
@@ -260,11 +321,20 @@ function addBlock(block) {
 function deleteSelectedBlock() {
   const id = selectedBlockId;
   const block = poster().blocks[id];
-  if (!block || id === "icon") return;
+  if (!block) return;
+  if (!collaboration?.synced && guestPoster) {
+    const blockIds = block.attachment_id ? Object.entries(guestPoster.blocks).filter(([, item]) => item.attachment_id === block.attachment_id).map(([blockId]) => blockId) : [id];
+    blockIds.forEach((blockId) => { guestPoster.deleted[blockId] = true; });
+    if (block.attachment_id) {
+      guestMedia = guestMedia.filter((item) => item.id !== block.attachment_id);
+      mediaManifest = mediaManifest.filter((item) => item.id !== block.attachment_id);
+    }
+    saveGuestDraft(); renderPoster();
+    return;
+  }
   const remove = async () => {
     const referencedIds = block.attachment_id ? Object.entries(poster().blocks).filter(([, item]) => item.attachment_id === block.attachment_id).map(([blockId]) => blockId) : [id];
     if (block.attachment_id) {
-      if (!confirm("Delete this upload permanently and remove every poster reference? It cannot be recovered.")) return;
       const session = await window.futuremeSession;
       const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/media/${encodeURIComponent(block.attachment_id)}`, { method: "DELETE", headers: { "X-CSRF-Token": session.csrf_token } });
       if (!response.ok) throw new Error("Couldn’t delete the upload.");
@@ -276,7 +346,6 @@ function deleteSelectedBlock() {
     else transact(() => referencedIds.forEach((blockId) => { blocks.get(blockId).set("visible", false); deleted.set(blockId, true); }), false);
     selectedBlockId = "message";
     renderPoster();
-    renderMediaManifest();
   };
   remove().catch((error) => { formErrors.textContent = error.message; });
 }
@@ -285,6 +354,12 @@ function restoreTitleBlock() { updateBlock("title", { visible: true }); selected
 function makeSelectedTextTitle() {
   const block = poster().blocks[selectedBlockId];
   if (!block || block.kind !== "text") { formErrors.textContent = "Select a text block to make it the title."; return; }
+  if (!collaboration?.synced && guestPoster) {
+    guestPoster.title = block.text; titleText = block.text; titleInput.value = block.text;
+    guestPoster.blocks[selectedBlockId].visible = false; guestPoster.deleted[selectedBlockId] = true;
+    guestPoster.blocks.title = { ...guestPoster.blocks.title, x: block.x, y: block.y, width: block.width, height: block.height, rotation: block.rotation, visible: true };
+    selectedBlockId = "title"; saveGuestDraft(); renderPoster(); return;
+  }
   collaboration.setText("title", block.text);
   updateBlock("title", { x: block.x, y: block.y, width: block.width, height: block.height, rotation: block.rotation, visible: true });
   transact(() => { collaboration.poster.get("blocks").get(selectedBlockId).set("visible", false); collaboration.poster.get("deleted").set(selectedBlockId, true); }, false);
@@ -297,20 +372,39 @@ function addRemoteImage() {
   remoteImageUrlInput.value = "";
   addBlock({ kind: "image", image_url: url, ...defaultMediaBlock });
 }
-async function uploadMedia(kind, file) {
+async function uploadMedia(kind, file, replacesAttachmentId, deferBlock = false) {
+  if (!signedIn) {
+    const id = `guest-${uuid()}`;
+    guestMedia.push({ id, kind, file });
+    mediaManifest.push({ id, kind, filename: file.name, size: file.size, url: URL.createObjectURL(file) });
+    addBlock({ kind, attachment_id: id, ...defaultMediaBlock });
+    saveGuestDraft();
+    return;
+  }
   mediaUploads += 1;
   try {
     const session = await window.futuremeSession;
-    const form = new FormData();
-    form.append("kind", kind);
-    form.append("file", file);
-    const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/media`, { method: "POST", headers: { "X-CSRF-Token": session.csrf_token }, body: form });
+    let response;
     let body;
-    try { body = await response.json(); } catch { body = {}; }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const form = new FormData();
+      form.append("kind", kind);
+      form.append("file", file);
+      response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/media`, { method: "POST", headers: { "X-CSRF-Token": session.csrf_token }, body: form });
+      try { body = await response.json(); } catch { body = {}; }
+      if (response.ok || body.error !== "An active collaboration session is required.") break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
     if (!response.ok || !Number.isInteger(body.id) || typeof body.url !== "string") throw new Error(body.error || `${kind} upload failed.`);
-    mediaManifest.push(body);
-    addBlock({ kind, attachment_id: body.id, ...defaultMediaBlock });
-    renderMediaManifest();
+    const temporary = mediaManifest.find((item) => item.id === replacesAttachmentId);
+    if (temporary) Object.assign(temporary, body);
+    else mediaManifest.push(body);
+    if (replacesAttachmentId) {
+      const blocks = Object.entries(poster().blocks).filter(([, block]) => block.attachment_id === replacesAttachmentId);
+      if (blocks.length) blocks.forEach(([id]) => updateBlock(id, { attachment_id: body.id }));
+      else if (!deferBlock) addBlock({ kind, attachment_id: body.id, ...defaultMediaBlock });
+    } else addBlock({ kind, attachment_id: body.id, ...defaultMediaBlock });
+    return body;
   } finally {
     mediaUploads -= 1;
   }
@@ -321,7 +415,6 @@ function exceedsCapsuleLimit(extraFiles = []) {
 function setMediaManifest(manifest) {
   if (!Array.isArray(manifest)) return false;
   mediaManifest = manifest.filter((item) => Number.isInteger(item.id) && typeof item.kind === "string" && typeof item.url === "string");
-  renderMediaManifest();
   renderPoster();
   return true;
 }
@@ -345,37 +438,19 @@ function renderDocumentList(documents = []) {
     list.append(row);
   });
 }
-function renderMediaManifest() {
-  let list = $("#media-manifest");
-  if (!list) {
-    list = document.createElement("section");
-    list.id = "media-manifest";
-    list.setAttribute("aria-label", "Uploaded media");
-    $("#document-list").after(list);
-  }
-  const referenced = new Set(Object.values(poster().blocks).map((block) => block.attachment_id).filter(Number.isInteger));
-  list.replaceChildren();
-  mediaManifest.filter((item) => !referenced.has(item.id)).forEach((item) => {
-    const row = document.createElement("p");
-    row.textContent = `Uploaded ${item.kind} is not on the poster. `;
-    const restore = document.createElement("button");
-    restore.type = "button"; restore.className = "btn sm quiet"; restore.textContent = "Add to poster";
-    restore.addEventListener("click", () => addBlock({ kind: item.kind, attachment_id: item.id, ...defaultMediaBlock }));
-    row.append(restore); list.append(row);
-  });
-}
 function localDate(value) {
   const pad = (part) => String(part).padStart(2, "0");
   return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
 }
-function minimumUnlockTime() {
+function minimumSealTime() {
   const minimum = new Date(Date.now() + 5 * 60 * 1000);
   minimum.setSeconds(0, 0);
   minimum.setMinutes(minimum.getMinutes() + 1);
   return minimum;
 }
-function unlockTimeIsSchedulable() {
-  return Boolean(unlockAtInput.value) && new Date(unlockAtInput.value).getTime() > Date.now() + 5 * 60 * 1000;
+function minimumUnlockTime() {
+  const sealTime = new Date(sealScheduleAtInput.value).getTime();
+  return Number.isFinite(sealTime) ? new Date(sealTime + 60 * 1000) : minimumSealTime();
 }
 function populateUnlockTimes(selected = "") {
   const date = unlockDateInput.value;
@@ -402,12 +477,51 @@ function populateUnlockTimes(selected = "") {
 }
 function syncUnlockAt() {
   unlockAtInput.value = unlockDateInput.value && unlockTimeInput.value ? `${unlockDateInput.value}T${unlockTimeInput.value}` : "";
+  saveGuestDraft();
   setSaving(saving);
 }
+function populateSealTimes(selected = "") {
+  const date = sealScheduleDateInput.value;
+  const minimum = minimumSealTime();
+  sealScheduleTimeInput.replaceChildren();
+  if (!date) {
+    sealScheduleTimeInput.append(new Option("Choose a date first", ""));
+    sealScheduleTimeInput.disabled = true;
+    syncSealAt();
+    return;
+  }
+  const firstMinute = date === localDate(minimum) ? minimum.getHours() * 60 + minimum.getMinutes() : 0;
+  sealScheduleTimeInput.disabled = false;
+  sealScheduleTimeInput.append(new Option("Choose a time", ""));
+  for (let minute = firstMinute; minute < 24 * 60; minute += 1) {
+    const hours = String(Math.floor(minute / 60)).padStart(2, "0");
+    const minutes = String(minute % 60).padStart(2, "0");
+    const value = `${hours}:${minutes}`;
+    const hour = Math.floor(minute / 60);
+    sealScheduleTimeInput.append(new Option(`${hour % 12 || 12}:${minutes} ${hour < 12 ? "AM" : "PM"}`, value, false, value === selected));
+  }
+  syncSealAt();
+}
+function syncSealAt() {
+  sealScheduleAtInput.value = sealScheduleDateInput.value && sealScheduleTimeInput.value ? `${sealScheduleDateInput.value}T${sealScheduleTimeInput.value}` : "";
+  populateUnlockTimes(unlockTimeInput.value);
+  saveGuestDraft();
+}
+function setSealAt(value) {
+  if (!value) { sealScheduleDateInput.value = ""; populateSealTimes(); return; }
+  const date = new Date(value);
+  sealScheduleDateInput.value = localDate(date);
+  populateSealTimes(`${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`);
+}
 function updateUnlockMinimum() {
+  const minimum = minimumSealTime();
+  sealScheduleDateInput.min = localDate(minimum);
+  if (sealScheduleDateInput.value && sealScheduleDateInput.value < sealScheduleDateInput.min) sealScheduleDateInput.value = "";
+  populateSealTimes(sealScheduleTimeInput.value);
   unlockDateInput.min = localDate(minimumUnlockTime());
   if (unlockDateInput.value && unlockDateInput.value < unlockDateInput.min) unlockDateInput.value = "";
   populateUnlockTimes(unlockTimeInput.value);
+  setSaving(saving);
 }
 function setUnlockAt(value) {
   if (!value) { unlockDateInput.value = ""; populateUnlockTimes(); return; }
@@ -415,9 +529,14 @@ function setUnlockAt(value) {
   unlockDateInput.value = localDate(date);
   populateUnlockTimes(`${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`);
 }
+function setGuestCollaborationGate(required) {
+  $("#collaborator-email").disabled = required;
+  $("#invite-collaborator").disabled = required;
+  $("#collaborator-login-gate").dataset.loginRequired = String(required);
+}
 function updateStepAvailability() {
   const missingTitle = !titleText.trim();
-  document.querySelectorAll('[data-show-step="design"], [data-show-step="deliver"]').forEach((button) => { button.disabled = missingTitle; });
+  document.querySelectorAll('[data-show-step="write"], [data-show-step="design"], [data-show-step="deliver"]').forEach((button) => { button.disabled = missingTitle; });
   const next = $(".title-gated-next");
   next.dataset.disabled = String(missingTitle); next.tabIndex = missingTitle ? 0 : -1;
 }
@@ -439,15 +558,38 @@ function showStep(step, focusHeading = false) {
   if (step === "deliver" && !owner) step = "design";
   if (["design", "deliver"].includes(step) && !titleText.trim()) return;
   currentStep = step;
+  $("#live-preview").hidden = step === "collaborate";
+  $(".create-workspace").classList.toggle("setup-workspace", step === "collaborate");
   renderActivity();
   renderPoster();
   document.querySelectorAll("[data-step]").forEach((panel) => { panel.hidden = panel.dataset.step !== step; });
   document.querySelectorAll(".create-steps [data-show-step]").forEach((tab) => tab.dataset.showStep === step ? tab.setAttribute("aria-current", "step") : tab.removeAttribute("aria-current"));
   if (focusHeading) $(`#step-${step} h2`).focus();
 }
+function sealTimeIsSchedulable() {
+  const sealTime = new Date(sealScheduleAtInput.value).getTime();
+  return Number.isFinite(sealTime) && sealTime >= minimumSealTime().getTime() && (!unlockAtInput.value || sealTime < new Date(unlockAtInput.value).getTime());
+}
+function setGuestSealingGate(required) {
+  $("#seal-login-gate").dataset.loginRequired = String(required);
+}
+function setManageCapsulesGate(required) {
+  document.querySelectorAll(".manage-capsules-gate").forEach((gate) => { gate.dataset.loginRequired = String(required); });
+  document.querySelectorAll("[data-manage-capsules]").forEach((button) => { button.disabled = required; });
+}
+function setGuestRecipientGate(required) {
+  $("#recipient-login-gate").dataset.loginRequired = String(required);
+  $("#recipient-email").disabled = required;
+  $("#add-recipient").disabled = required;
+}
 function setSaving(value) {
   saving = value; savingOverlay.hidden = !value;
-  sealButton.disabled = value || Boolean(sealAt) || !unlockTimeIsSchedulable() || !["connected", "saved"].includes(collaborationStatus);
+  sealButton.disabled = !signedIn || value || Boolean(sealAt) || !["connected", "saved"].includes(collaborationStatus);
+}
+function showSealingOverlay() {
+  $("#saving-title").textContent = "Sealing your capsule…";
+  $("#saving-detail").textContent = "Taking you to the sealed capsule shortly.";
+  savingOverlay.hidden = false;
 }
 function renderSealSchedule() {
   clearTimeout(sealScheduleTimer);
@@ -457,14 +599,15 @@ function renderSealSchedule() {
     sealScheduleStatus.hidden = true;
     cancelSealButton.hidden = true;
     sealButton.hidden = !owner;
-    sealButton.disabled = saving || !unlockTimeIsSchedulable() || !["connected", "saved"].includes(collaborationStatus);
-    [unlockDateInput, unlockTimeInput, $("#recipient-email"), $("#add-recipient")].forEach((control) => { if (control) control.disabled = !owner; });
+    sealButton.disabled = !signedIn || saving || !sealTimeIsSchedulable() || !["connected", "saved"].includes(collaborationStatus);
+    [sealScheduleDateInput, sealScheduleTimeInput, unlockDateInput, unlockTimeInput, $("#recipient-email"), $("#add-recipient")].forEach((control) => { if (control) control.disabled = !owner || !signedIn; });
     return;
   }
   const remaining = Math.max(0, new Date(sealAt).getTime() - Date.now());
   const seconds = Math.ceil(remaining / 1000);
   const countdown = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "now";
   sealScheduleStatus.textContent = seconds > 0 ? `This capsule will seal automatically in ${countdown}.` : "This capsule is being sealed automatically.";
+  if (seconds === 0) showSealingOverlay();
   if (!owner) {
     sealNoticeMessage.textContent = seconds > 0 ? `The owner scheduled this capsule to seal in ${countdown}. You can keep editing until then.` : "The owner’s capsule is being sealed now.";
     if (noticedSealAt !== sealAt) { noticedSealAt = sealAt; sealNotice.showModal(); }
@@ -472,7 +615,7 @@ function renderSealSchedule() {
   sealScheduleStatus.hidden = false;
   sealButton.hidden = true;
   cancelSealButton.hidden = !owner;
-  [unlockDateInput, unlockTimeInput, $("#recipient-email"), $("#add-recipient")].forEach((control) => { if (control) control.disabled = !owner || Boolean(sealAt); });
+  [sealScheduleDateInput, sealScheduleTimeInput, unlockDateInput, unlockTimeInput, $("#recipient-email"), $("#add-recipient")].forEach((control) => { if (control) control.disabled = !owner || !signedIn || Boolean(sealAt); });
   sealScheduleTimer = setTimeout(renderSealSchedule, 1000);
 }
 async function refreshSealSchedule() {
@@ -483,7 +626,19 @@ async function refreshSealSchedule() {
   sealAt = capsule.seal_at || null;
   if (!capsule.draft) { location.assign(`/capsule.html?id=${capsule.id}`); return; }
   renderSealSchedule();
-  setTimeout(() => refreshSealSchedule().catch(() => {}), 5_000);
+  setTimeout(() => refreshSealSchedule().catch(() => {}), 1_000);
+}
+function ensureDefaultBlocks() {
+  if (!collaboration?.synced) return;
+  transact(() => {
+    const blocks = collaboration.poster.get("blocks");
+    Object.entries(defaults.blocks).forEach(([id, value]) => {
+      if (blocks.has(id)) return;
+      const block = new window.CapsuleCollaboration.Y.Map();
+      Object.entries(value).forEach(([key, field]) => block.set(key, field));
+      blocks.set(id, block);
+    });
+  }, false);
 }
 function setCollaborationControls(enabled) {
   [$("#poster-icon"), presetInput, backgroundInput, accentInput, fontInput, remoteImageUrlInput, $("#add-message-block"), $("#make-title-block"), $("#restore-title-block")]
@@ -500,6 +655,8 @@ function setCollaborationStatus(status, detail) {
   setCollaborationControls(connected);
   document.querySelectorAll("[data-swatch]").forEach(button => { button.disabled = !connected; });
   if (status === "connected" && collaboration?.synced) {
+    ensureDefaultBlocks();
+    if (guestPoster && signedIn) migrateGuestDraft().catch((error) => { formErrors.textContent = error.message || "Couldn’t restore your local draft."; });
     if (queuedText.size) {
       const queued = [...queuedText]; queuedText.clear();
       queued.forEach(([id, value]) => {
@@ -540,6 +697,10 @@ function showRemoteMessage(message, position) {
   reconcileInput("message", message, position?.id === "message" ? position : null);
 }
 function collaborationAccessLost(reason) {
+  if (reason === "sealed" && owner) {
+    window.location.replace(`/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`);
+    return;
+  }
   window.location.replace(`/collaboration-ended.html?reason=${encodeURIComponent(reason)}`);
 }
 function startCollaboration() {
@@ -549,15 +710,55 @@ function startCollaboration() {
     capsuleId: editingCapsuleId, csrfToken: "", onMessage: showRemoteMessage, onSelection: selection,
     onChange: (position) => {
       syncInputs(position); renderPoster();
-      restorePosterSelection(position); renderMediaManifest(); scheduleManifestRefresh();
+      restorePosterSelection(position); scheduleManifestRefresh();
     }, onStatus: setCollaborationStatus, onAccessLost: collaborationAccessLost, onActivity: showRemoteActivity
   });
   window.futuremeSession.then((session) => { collaboration.csrfToken = session.csrf_token; collaboration.start(); }).catch(() => setCollaborationStatus("unavailable"));
 }
+function showDraftCreationError(message) {
+  const capsuleLimit = message === "You can only create up to 5 capsules.";
+  draftErrorNoticeMessage.textContent = capsuleLimit ? "You already have 5 capsules. Delete one before creating another." : message;
+  draftErrorAction.textContent = capsuleLimit ? "Manage capsules" : "Got it";
+  draftErrorAction.onclick = () => capsuleLimit ? location.assign("/archive.html") : draftErrorNotice.close();
+  if (!draftErrorNotice.open) draftErrorNotice.showModal();
+}
 function scheduleDraftCreation() {
   clearTimeout(draftCreationTimer);
-  if (editingCapsuleId || !titleText.trim()) return;
+  if (!signedIn || editingCapsuleId || !titleText.trim()) return;
   draftCreationTimer = setTimeout(() => ensureDraft().catch((error) => { formErrors.textContent = error.message; }), 500);
+}
+async function migrateGuestDraft() {
+  if (!guestPoster || !collaboration?.synced || guestMigrationPromise) return guestMigrationPromise;
+  const snapshot = guestPoster;
+  const media = [...guestMedia];
+  guestMigrationPromise = (async () => {
+    transact(() => {
+      const root = collaboration.poster;
+      root.get("title").delete(0, root.get("title").length); root.get("title").insert(0, snapshot.title || titleText);
+      root.get("theme").forEach((_, key) => root.get("theme").delete(key));
+      Object.entries(snapshot.theme).forEach(([key, value]) => root.get("theme").set(key, value));
+      Object.entries(snapshot.blocks).forEach(([id, data]) => {
+        if (String(data.attachment_id || "").startsWith("guest-")) return;
+        let block = root.get("blocks").get(id);
+        if (!block) { block = new window.CapsuleCollaboration.Y.Map(); root.get("blocks").set(id, block); }
+        Object.entries(data).forEach(([key, value]) => {
+          if (key === "text") {
+            let text = block.get(key);
+            if (!(text instanceof window.CapsuleCollaboration.Y.Text)) { text = new window.CapsuleCollaboration.Y.Text(); block.set(key, text); }
+            text.delete(0, text.length); text.insert(0, value || "");
+          } else block.set(key, value);
+        });
+      });
+      Object.entries(snapshot.deleted || {}).forEach(([id, value]) => root.get("deleted").set(id, value));
+    });
+    for (const item of media) {
+      const attachment = await uploadMedia(item.kind, item.file, item.id, true);
+      Object.values(snapshot.blocks).filter((block) => block.attachment_id === item.id).forEach((block) => addBlock({ ...block, attachment_id: attachment.id }));
+    }
+    guestPoster = null; guestMedia = [];
+    await window.guestDraft.clear();
+  })();
+  try { return await guestMigrationPromise; } finally { guestMigrationPromise = null; }
 }
 async function ensureDraft() {
   if (editingCapsuleId) return editingCapsuleId;
@@ -566,13 +767,19 @@ async function ensureDraft() {
   setCollaborationStatus("starting");
   draftCreationPromise = (async () => {
     const session = await window.futuremeSession;
-    if (!session.user) { location.assign("/login"); return; }
+    if (!session.user) throw new Error("Log in to save this capsule.");
     const response = await fetch("/api/capsules", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token, "Idempotency-Key": draftIdempotencyKey },
       body: JSON.stringify({ capsule: { title: titleText.trim(), message: messageText, draft: true } })
     });
-    if (!response.ok) throw new Error("Couldn’t create a collaborative draft. Retrying will not create a duplicate.");
+    if (!response.ok) {
+      let body = {};
+      try { body = await response.json(); } catch { /* Use the fallback message below. */ }
+      const message = Object.values(body.errors || {}).flat().join(" ") || body.error || "Couldn’t create a collaborative draft. Please try again.";
+      showDraftCreationError(message);
+      throw new Error(message);
+    }
     const capsule = await response.json();
     editingCapsuleId = String(capsule.id); capsuleVersion = capsule.lock_version;
     history.replaceState(null, "", `/create.html?id=${encodeURIComponent(editingCapsuleId)}`);
@@ -660,18 +867,24 @@ async function sendPendingCollaborators() {
   try { return await collaboratorInvitationPromise; } finally { collaboratorInvitationPromise = null; }
 }
 async function scheduleSeal() {
+  const session = await window.futuremeSession;
+  if (!session.user) {
+    await saveGuestDraft();
+    location.assign("/login?return_to=/create.html");
+    return;
+  }
   if (!owner) throw new Error("Only the owner can schedule sealing.");
   if (!titleText.trim()) throw new Error("Title can’t be blank");
   if (!editingCapsuleId) await ensureDraft();
   if (!["connected", "saved"].includes(collaborationStatus)) throw new Error("Wait for poster changes to sync before scheduling sealing.");
   if (!unlockAtInput.value) throw new Error("Unlock at can’t be blank");
-  if (new Date(unlockAtInput.value).getTime() <= Date.now() + 5 * 60 * 1000) throw new Error("Set the unlock time at least five minutes from now before scheduling sealing.");
+  if (!sealScheduleAtInput.value) throw new Error("Choose when editing should end.");
+  if (!sealTimeIsSchedulable()) throw new Error("Set the seal time at least five minutes from now and before the unlock time.");
   setSaving(true);
   await window.capsuleMessages.flush();
   await flushDeliverySettings();
   await sendPendingCollaborators();
-  const session = await window.futuremeSession;
-  const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/seal_schedule`, { method: "POST", headers: { "X-CSRF-Token": session.csrf_token } });
+  const response = await fetch(`/api/capsules/${encodeURIComponent(editingCapsuleId)}/seal_schedule`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: JSON.stringify({ seal_at: new Date(sealScheduleAtInput.value).toISOString() }) });
   const body = await response.json();
   if (!response.ok) {
     if (body.error === "This capsule has already been sealed.") { location.replace(`/capsule.html?id=${encodeURIComponent(editingCapsuleId)}`); return; }
@@ -813,6 +1026,7 @@ async function loadCapsule() {
   const capsule = await response.json();
   ownerEmail = capsule.owner_email || "";
   owner = Boolean(capsule.owner); draft = Boolean(capsule.draft); capsuleVersion = capsule.lock_version; sealAt = capsule.seal_at || null;
+  setSealAt(sealAt);
   titleText = capsule.title || ""; messageText = capsule.message || ""; titleInput.value = titleText; messageInput.value = messageText;
   setUnlockAt(capsule.unlock_at);
   legacyDesign = capsule.design; setMediaManifest(capsule.media_attachments); window.capsuleRecipients.setEmails(capsule.recipient_emails || []); renderDocumentList(capsule.documents || []);
@@ -859,6 +1073,8 @@ document.querySelectorAll("[data-plus-months]").forEach(button => button.addEven
 }));
 unlockDateInput.addEventListener("change", () => { populateUnlockTimes(); scheduleDeliverySave(); });
 unlockTimeInput.addEventListener("change", () => { syncUnlockAt(); scheduleDeliverySave(); });
+sealScheduleDateInput.addEventListener("change", () => { populateSealTimes(); setSaving(saving); });
+sealScheduleTimeInput.addEventListener("change", () => { syncSealAt(); setSaving(saving); });
 $("#delivery-recipients").addEventListener("click", () => setTimeout(scheduleDeliverySave));
 $("#recipient-email").addEventListener("keydown", (event) => { if (event.key === "Enter") setTimeout(scheduleDeliverySave); });
 remoteImageUrlInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addRemoteImage(); } });
@@ -867,7 +1083,7 @@ $("#make-title-block").addEventListener("click", makeSelectedTextTitle);
 $("#restore-title-block").addEventListener("click", restoreTitleBlock);
 async function addMediaFiles(files, expectedKind) {
   if (!files.length) return;
-  if (!collaboration?.synced) throw new Error("Connect to the draft before adding media.");
+  if (signedIn && !collaboration?.synced) throw new Error("Connect to the draft before adding media.");
   const kinds = files.map(file => file.type.split("/")[0]);
   if (kinds.some(kind => !["image", "audio", "video"].includes(kind) || (expectedKind && kind !== expectedKind))) {
     throw new Error("Choose an image, audio file, or video.");
@@ -905,8 +1121,10 @@ window.addEventListener("keydown", (event) => {
   if ((event.key === "Delete" || event.key === "Backspace") && !event.target.isContentEditable && !/^(TEXTAREA|SELECT|INPUT)$/.test(event.target.tagName)) { event.preventDefault(); deleteSelectedBlock(); }
 });
 sealButton.addEventListener("click", () => scheduleSeal().catch((error) => { setSaving(false); formErrors.textContent = error.message; }));
+$("#guest-login").addEventListener("click", () => saveGuestDraft().finally(() => location.assign("/login?return_to=/create.html")));
 cancelSealButton.addEventListener("click", () => cancelSealSchedule().catch((error) => { formErrors.textContent = error.message; }));
 document.querySelectorAll("[data-show-step]").forEach((button) => button.addEventListener("click", () => showStep(button.dataset.showStep, true)));
+document.querySelectorAll("[data-manage-capsules]").forEach((button) => button.addEventListener("click", () => { location.assign("/archive.html"); }));
 $("#invite-collaborator").addEventListener("click", () => {
   const input = $("#collaborator-email"); const email = input.value.trim().toLowerCase();
   if (!email || !input.checkValidity()) return $("#collaborator-error").textContent = "Enter a valid email address.";
@@ -914,6 +1132,10 @@ $("#invite-collaborator").addEventListener("click", () => {
   renderCollaborators([...collaboratorList, { email }]); input.value = ""; $("#collaborator-error").textContent = "Sending invitation…";
   if (!editingCapsuleId && !titleText.trim()) {
     $("#collaborator-error").textContent = "Invitation queued until you enter a title.";
+    return;
+  }
+  if (!signedIn) {
+    saveGuestDraft().finally(() => location.assign("/login?return_to=/create.html"));
     return;
   }
   ensureDraft().then(sendPendingCollaborators).then(() => { $("#collaborator-error").textContent = ""; }).catch((error) => { $("#collaborator-error").textContent = error.message; });
@@ -928,8 +1150,29 @@ updateUnlockMinimum();
 setInterval(updateUnlockMinimum, 30_000);
 renderCollaborators([]);
 showStep(currentStep);
-window.futuremeSession.then(session => {
+Promise.all([window.futuremeSession, window.guestDraft.load().catch(() => null)]).then(([session, savedDraft]) => {
+  signedIn = Boolean(session.user);
+  $("#guest-login").hidden = signedIn;
+  $("#open-collaborate").hidden = !signedIn;
+  setGuestSealingGate(!signedIn);
+  setManageCapsulesGate(!signedIn);
+  setGuestRecipientGate(!signedIn);
   accountEmail = session.user?.email_address || "";
-  renderCollaborators(collaboratorList);
+  if (!editingCapsuleId) {
+    restoreGuestDraft(savedDraft);
+    guestDraftLoaded = true;
+    renderPoster(); renderCollaborators(collaboratorList); updateReview();
+    if (!signedIn) {
+      setGuestCollaborationGate(true);
+      setCollaborationStatus("saved");
+      setCollaborationControls(true);
+      document.querySelectorAll("[data-swatch]").forEach((button) => { button.disabled = false; });
+      [imageInput, audioInput, videoInput].forEach((input) => { input.disabled = false; });
+    } else if (savedDraft?.title) {
+      setGuestCollaborationGate(false);
+      ensureDraft().then(() => showStep("design")).catch((error) => { formErrors.textContent = error.message; });
+    } else setGuestCollaborationGate(false);
+  } else renderCollaborators(collaboratorList);
+  setSaving(saving);
 });
 if (editingCapsuleId) loadCapsule().catch((error) => { formErrors.textContent = error.message || "Couldn’t load this capsule."; });

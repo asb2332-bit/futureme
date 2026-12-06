@@ -15,6 +15,7 @@ const HEARTBEAT_TIMEOUT_MS = 10_000;
 
 export class UnauthorizedError extends Error {}
 export class DeletedCapsuleError extends Error {}
+export class SealedCapsuleError extends Error {}
 export class ClientError extends Error {}
 
 function envInteger(environment, name, fallback, maximum) {
@@ -68,7 +69,7 @@ export function configFromEnvironment(environment = process.env) {
   const test = environment.NODE_ENV === "test" || environment.RAILS_ENV === "test";
   const database = environment.POSTGRES_DB || (test ? "futureme_test" : production ? "futureme_production" : "futureme_development");
   const databaseConfig = environment.DATABASE_URL
-    ? { connectionString: environment.DATABASE_URL }
+    ? { connectionString: environment.DATABASE_URL, ...(production ? { ssl: { rejectUnauthorized: false } } : {}) }
     : {
         host: environment.POSTGRES_HOST || "127.0.0.1",
         port: Number(environment.POSTGRES_PORT || 5433),
@@ -244,7 +245,7 @@ export class CollaborationStore {
       );
       const capsule = capsuleResult.rows[0];
       if (!capsule) throw new DeletedCapsuleError();
-      if (!capsule.draft) throw new UnauthorizedError();
+      if (!capsule.draft) throw new SealedCapsuleError();
       if (String(capsule.user_id) !== String(userId)) {
         const editor = await client.query(
           "SELECT 1 FROM capsule_editors WHERE capsule_id = $1 AND user_id = $2",
@@ -409,7 +410,8 @@ export class ConnectionRegistry {
           try { connection.socket.close(1011, "Collaboration delivery failed"); } catch {}
         }
       } catch (error) {
-        if (error instanceof UnauthorizedError) closeWithError(connection.socket, "Collaboration access was revoked");
+        if (error instanceof SealedCapsuleError) closeWithError(connection.socket, "This capsule was sealed");
+        else if (error instanceof UnauthorizedError) closeWithError(connection.socket, "Collaboration access was revoked");
         else closeWithError(connection.socket, "Collaboration service unavailable", 1011);
         this.remove(connection);
       }
@@ -436,7 +438,7 @@ async function verifyToken(token, config) {
     response = await fetch(config.verifyUrl, {
       method: "POST",
       redirect: "error",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: { "content-type": "application/json", accept: "application/json", "x-forwarded-proto": "https" },
       body: JSON.stringify({ token }),
       signal: AbortSignal.timeout(config.verifyTimeoutMs)
     });
@@ -557,7 +559,7 @@ export async function startGateway(config = configFromEnvironment()) {
               store.transaction(current.capsuleId, current.userId, async (client) => {
                 const renewed = await client.query("UPDATE capsule_editor_leases SET expires_at = NOW() + INTERVAL '75 seconds', updated_at = NOW() WHERE connection_id = $1 AND expires_at > NOW()", [current.leaseId]);
                 if (!renewed.rowCount) throw new UnauthorizedError();
-              }).catch((error) => closeConnection(error instanceof DeletedCapsuleError ? "This capsule was deleted by its owner" : "Collaboration access was revoked"));
+              }).catch((error) => closeConnection(error instanceof DeletedCapsuleError ? "This capsule was deleted by its owner" : error instanceof SealedCapsuleError ? "This capsule was sealed" : "Collaboration access was revoked"));
             }, 20_000);
           });
           clearTimeout(authTimer);
@@ -566,7 +568,7 @@ export async function startGateway(config = configFromEnvironment()) {
             removeConnection();
           });
         } catch (error) {
-          closeConnection(error instanceof DeletedCapsuleError ? "This capsule was deleted by its owner" : error instanceof UnauthorizedError ? "Collaboration access was revoked" : error instanceof ClientError ? error.message : "Collaboration access denied");
+          closeConnection(error instanceof DeletedCapsuleError ? "This capsule was deleted by its owner" : error instanceof SealedCapsuleError ? "This capsule was sealed" : error instanceof UnauthorizedError ? "Collaboration access was revoked" : error instanceof ClientError ? error.message : "Collaboration access denied");
         } finally {
           authenticating = false;
         }
@@ -588,7 +590,8 @@ export async function startGateway(config = configFromEnvironment()) {
               (capsuleId, userId, send) => store.authorizeAndSend(capsuleId, userId, send));
           });
         } catch (error) {
-          if (error instanceof UnauthorizedError) closeConnection("Collaboration access was revoked");
+          if (error instanceof SealedCapsuleError) closeConnection("This capsule was sealed");
+          else if (error instanceof UnauthorizedError) closeConnection("Collaboration access was revoked");
           else if (error instanceof DeletedCapsuleError) closeConnection("This capsule was deleted by its owner");
         }
         return;
@@ -617,6 +620,8 @@ export async function startGateway(config = configFromEnvironment()) {
       } catch (error) {
         if (error instanceof DeletedCapsuleError) {
           closeConnection("This capsule was deleted by its owner");
+        } else if (error instanceof SealedCapsuleError) {
+          closeConnection("This capsule was sealed");
         } else if (error instanceof UnauthorizedError) {
           closeConnection("Collaboration access was revoked");
         } else {

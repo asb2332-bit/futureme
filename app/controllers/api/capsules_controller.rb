@@ -81,6 +81,7 @@ class Api::CapsulesController < ApplicationController
     return head :not_found if editing && (!@capsule.draft? || !accessible_capsules.exists?(@capsule.id))
     capsule_data = capsule_json(@capsule, include_message: editing || @capsule.unlocked?)
     capsule_data[:owner] = @capsule.user_id == current_user.id
+    capsule_data[:owner_name] = @capsule.user&.account_name
     if editing
       capsule_data[:owner_email] = @capsule.user&.email_address
       capsule_data[:collaborators] = @capsule.capsule_invitations.map { |invitation| { id: invitation.id, email: invitation.email, accepted: invitation.accepted_at.present? } }
@@ -105,11 +106,13 @@ class Api::CapsulesController < ApplicationController
   def schedule_seal
     @capsule.with_lock do
       return render json: { error: "Only the owner can schedule sealing." }, status: :forbidden unless @capsule.user_id == current_user.id
+      seal_at = Time.zone.parse(params[:seal_at].to_s)
+      return render json: { errors: { seal_at: ["must be a valid time"] } }, status: :unprocessable_entity unless seal_at
       return render json: { error: "This capsule has already been sealed." }, status: :conflict unless @capsule.draft?
       return render json: { error: "This capsule is already scheduled to seal." }, status: :conflict if @capsule.seal_at
-      return render json: { errors: { base: ["Set an unlock time at least five minutes from now and finish the title and message before scheduling sealing."] } }, status: :unprocessable_entity unless CapsuleSealer.schedulable?(@capsule, at: 5.minutes.from_now)
+      return render json: { errors: { seal_at: ["must be at least five minutes from now and before the unlock time"] } }, status: :unprocessable_entity unless seal_at >= 5.minutes.from_now && CapsuleSealer.schedulable?(@capsule, at: seal_at)
 
-      @capsule.update!(seal_at: 5.minutes.from_now)
+      @capsule.update!(seal_at: seal_at)
     end
     render json: { seal_at: @capsule.seal_at }
   end
@@ -135,7 +138,7 @@ class Api::CapsulesController < ApplicationController
         return render json: { error: "Reload before editing again." }, status: :conflict if params.dig(:capsule, :lock_version).nil?
       end
       version = params.dig(:capsule, :lock_version)
-      if version.present? && version.to_s != @capsule.lock_version.to_s
+      if version.present? && version.to_s != @capsule.lock_version.to_s && !(@capsule.user_id == current_user.id && delivery_settings_submitted?)
         return render json: { error: "Another editor may have saved changes. Reload before editing again." }, status: :conflict
       end
       if @capsule.user_id != current_user.id && delivery_settings_submitted?

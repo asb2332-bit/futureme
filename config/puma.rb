@@ -31,8 +31,12 @@ end
 # terminating a worker in development environments.
 worker_timeout 3600 if ENV.fetch("RAILS_ENV", "development") == "development"
 
-# Specifies the `port` that Puma will listen on to receive requests; default is 3000.
-port ENV.fetch("PORT") { 3000 }
+# Specifies the address Puma listens on. Heroku's public proxy stays on `$PORT`; Puma is private.
+if ENV["PUMA_BIND"]
+  bind ENV.fetch("PUMA_BIND")
+else
+  port ENV.fetch("PORT") { 3000 }
+end
 
 # Specifies the `environment` that Puma will run in.
 environment rails_env

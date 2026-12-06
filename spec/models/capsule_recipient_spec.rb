@@ -45,8 +45,8 @@ RSpec.describe CapsuleRecipient do
       expect { 2.times { run_notifications } }.to change(ActionMailer::Base.deliveries, :count).by(1)
       reminder = ActionMailer::Base.deliveries.last
       expect(reminder.subject).to eq('A FutureMe capsule opens soon')
-      expect(reminder.body.decoded).to include(Rails.application.routes.url_helpers.capsule_invitation_link_path(recipient.signed_id(purpose: :capsule_share)))
-      expect(reminder.body.decoded).not_to include('Private memory')
+      expect(reminder.text_part.body.decoded).to include(Rails.application.routes.url_helpers.capsule_invitation_link_path(recipient.signed_id(purpose: :capsule_share)))
+      expect(reminder.text_part.body.decoded).not_to include('Private memory')
       expect(recipient.reload.reminder_sent_at).to be_present
 
       travel_to(opens_at)

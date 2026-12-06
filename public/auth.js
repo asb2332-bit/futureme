@@ -20,9 +20,9 @@ window.futuremeSession = fetch("/api/session", { cache: "no-store" }).then(async
     const button = document.createElement("button"); button.textContent = "Log out";
     form.append(token, button); controls.append(form);
   } else {
-    link("Log in", "/login"); link("Create an account", "/signup");
+    link("Log in", "/login");
 
-    if (location.pathname !== "/" && location.pathname !== "/index.html") location.replace("/login");
+    if (!["/", "/archive.html", "/create.html"].includes(location.pathname)) location.replace("/login");
   }
   if (!controls.parentElement) nav.append(controls);
   return session;

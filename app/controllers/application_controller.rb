@@ -20,7 +20,8 @@ class ApplicationController < ActionController::Base
     end
   end
 
-  def sign_in(user)
+  def sign_in(user, return_to = nil)
+    return_to ||= session[:return_to]
     shared_token = session[:shared_capsule_token]
     collaborator_token = session[:collaborator_invitation_token]
     reset_session
@@ -29,6 +30,8 @@ class ApplicationController < ActionController::Base
       collaborator_invitation_path(collaborator_token)
     elsif shared_token.present? && CapsuleRecipient.find_signed(shared_token, purpose: :capsule_share)
       capsule_invitation_link_path(shared_token)
+    elsif return_to == "/create.html"
+      return_to
     else
       root_path
     end
