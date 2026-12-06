@@ -438,7 +438,7 @@ async function verifyToken(token, config) {
     response = await fetch(config.verifyUrl, {
       method: "POST",
       redirect: "error",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: { "content-type": "application/json", accept: "application/json", "x-forwarded-proto": "https" },
       body: JSON.stringify({ token }),
       signal: AbortSignal.timeout(config.verifyTimeoutMs)
     });
