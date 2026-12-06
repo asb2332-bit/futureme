@@ -2,12 +2,20 @@
 <html>
   <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <style>
-      /* Email styles need to be inline */
-    </style>
   </head>
-
-  <body>
-    <%= yield %>
+  <body style="margin:0; padding:0; background:#f7f6f2; color:#20293b; font-family:Arial, sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+      <tr><td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px; background:#ffffff; border:1px solid #e5e4df;">
+          <tr><td style="padding:32px;"><%= yield %></td></tr>
+          <tr><td align="center" style="padding:24px 32px; border-top:1px solid #e5e4df;">
+            <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+              <td style="width:36px; height:36px; border-radius:50%; background:#b8322b; color:#ffffff; font-family:Georgia, serif; font-size:18px; font-weight:bold; text-align:center; line-height:36px;">FM</td>
+              <td style="padding-left:10px; color:#172036; font-family:Georgia, serif; font-size:26px; font-weight:bold;">FutureMe</td>
+            </tr></table>
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>
   </body>
 </html>
