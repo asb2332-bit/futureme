@@ -51,7 +51,7 @@ npm ci
 
 `./scripts/dev` starts PostgreSQL, builds the browser bundles, prepares the database, and runs Rails, the collaboration gateway, scheduled sealing, and notifications. Stop the app processes with Ctrl+C.
 
-Open <http://localhost:3000>. The collaboration gateway listens on `127.0.0.1:3001` by default and uses the same PostgreSQL defaults as `config/database.yml` (`POSTGRES_PORT=5433`). The seal worker checks due capsules every 15 seconds.
+Open <http://localhost:3000>. The collaboration gateway listens on `127.0.0.1:3001` by default and uses the same PostgreSQL defaults as `config/database.yml` (`POSTGRES_PORT=5433`). The seal worker checks due capsules every 5 seconds.
 
 In development, outgoing email is written to `tmp/mails` unless SMTP is configured below.
 

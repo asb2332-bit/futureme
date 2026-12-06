@@ -580,7 +580,12 @@ function setGuestRecipientGate(required) {
 }
 function setSaving(value) {
   saving = value; savingOverlay.hidden = !value;
-  sealButton.disabled = !signedIn || value || Boolean(sealAt) || !sealTimeIsSchedulable() || !["connected", "saved"].includes(collaborationStatus);
+  sealButton.disabled = !signedIn || value || Boolean(sealAt) || !["connected", "saved"].includes(collaborationStatus);
+}
+function showSealingOverlay() {
+  $("#saving-title").textContent = "Sealing your capsule…";
+  $("#saving-detail").textContent = "Taking you to the sealed capsule shortly.";
+  savingOverlay.hidden = false;
 }
 function renderSealSchedule() {
   clearTimeout(sealScheduleTimer);
@@ -598,6 +603,7 @@ function renderSealSchedule() {
   const seconds = Math.ceil(remaining / 1000);
   const countdown = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "now";
   sealScheduleStatus.textContent = seconds > 0 ? `This capsule will seal automatically in ${countdown}.` : "This capsule is being sealed automatically.";
+  if (seconds === 0) showSealingOverlay();
   if (!owner) {
     sealNoticeMessage.textContent = seconds > 0 ? `The owner scheduled this capsule to seal in ${countdown}. You can keep editing until then.` : "The owner’s capsule is being sealed now.";
     if (noticedSealAt !== sealAt) { noticedSealAt = sealAt; sealNotice.showModal(); }

@@ -160,8 +160,9 @@ RSpec.describe 'Capsules API', type: :request do
     expect(response).to have_http_status(:created)
     email = ActionMailer::Base.deliveries.sole
     expect(email.to).to eq([user.email_address])
-    expect(email.body.decoded).to include('Memories', 'UTC')
-    expect(email.body.decoded).not_to include('Private message')
+    expect(email.text_part.body.decoded).to include('Memories', 'UTC')
+    expect(email.text_part.body.decoded).not_to include('Private message')
+    expect(email.html_part.body.decoded).to include('Memories', 'FutureMe')
 
     patch api_capsule_path(Capsule.last), params: { capsule: { title: 'Updated' } }, as: :json
     expect(ActionMailer::Base.deliveries.size).to eq(1)
