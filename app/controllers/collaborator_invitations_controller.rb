@@ -26,6 +26,6 @@ class CollaboratorInvitationsController < ApplicationController
 
   def find_invitation
     @invitation = CapsuleInvitation.find_signed(params[:id], purpose: :collaborator_invitation)
-    raise ActiveRecord::RecordNotFound unless @invitation
+    render :revoked, status: :gone unless @invitation
   end
 end

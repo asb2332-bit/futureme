@@ -58,8 +58,11 @@ RSpec.describe 'Capsule collaborators', type: :request do
     login(editor)
     get api_capsule_path(capsule), params: { editing: true }
     expect(response).to have_http_status(:not_found)
+    get collaborator_invitation_path(token)
+    expect(response).to have_http_status(:gone)
+    expect(response.body).to include('This invitation was revoked or expired')
     post collaborator_invitation_path(token)
-    expect(response).to have_http_status(:not_found)
+    expect(response).to have_http_status(:gone)
   end
 
   it 'preserves an invitation through account signup' do
