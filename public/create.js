@@ -253,6 +253,7 @@ function updateBlock(id, changes, mode) {
   renderPoster();
 }
 function updateText(id, text) {
+  const position = selection();
   collaboration?.reportActivity("typing", id);
   if (id === "title") {
     titleText = text; titleInput.value = text;
@@ -267,6 +268,7 @@ function updateText(id, text) {
   if (collaboration?.synced) collaboration.setText(id, text);
   else queuedText.set(id, text);
   renderPoster();
+  restorePosterSelection(position);
 }
 function beginPosterTextComposition(id, selection) {
   const composition = collaboration?.beginTextComposition(id, selection.start, selection.end);
