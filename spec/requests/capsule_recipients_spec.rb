@@ -18,8 +18,8 @@ RSpec.describe 'Capsule recipients', type: :request do
     notice = ActionMailer::Base.deliveries.find { |mail| mail.to == ['friend@example.com'] }
     token = capsule.recipients.first.signed_id(purpose: :capsule_share)
     link = capsule_invitation_link_path(token)
-    expect(notice.body.decoded).to include(link)
-    expect(notice.body.decoded).not_to include('Private memory')
+    expect(notice.text_part.body.decoded).to include(link)
+    expect(notice.text_part.body.decoded).not_to include('Private memory')
 
     post logout_path
     get link
@@ -42,7 +42,7 @@ RSpec.describe 'Capsule recipients', type: :request do
     capsule.recipients.first.deliver_pending!
     emails = ActionMailer::Base.deliveries.select { |mail| mail.to == ['friend@example.com'] }
     expect(emails.size).to eq(2)
-    expect(emails.last.body.decoded).not_to include('Private memory')
+    expect(emails.last.text_part.body.decoded).not_to include('Private memory')
     get api_capsule_path(capsule)
     expect(response.parsed_body).to include('locked' => false, 'message' => 'Private memory')
   end

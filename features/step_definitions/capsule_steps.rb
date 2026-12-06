@@ -12,6 +12,9 @@ def retry_stale_browser_node
 end
 
 def creation_step(name)
+  if %w[design deliver].include?(name)
+    expect(page).to have_css("#collaboration-status", text: /Poster collaboration (connected|saved)/, visible: true, wait: 10)
+  end
   retry_stale_browser_node { find(".create-steps [data-show-step='#{name}']:not([disabled])").click }
 end
 
@@ -102,7 +105,7 @@ Then('the creation form retains the title and message') do
 end
 
 When('I visit FutureMe') do
-  visit '/'
+  visit '/archive.html'
 end
 
 When('I visit the new capsule page') do
@@ -244,10 +247,10 @@ Then('the {string} poster text is {string}') do |label, text|
 end
 
 When('I click {string}') do |label|
-  return if label == 'Continue alone'
-
-  creation_step('design') if label == 'Make selected message title'
-  click_button label
+  unless label == 'Continue alone'
+    creation_step('design') if label == 'Make selected message title'
+    click_button label
+  end
 end
 
 When('I press Enter in {string}') do |field|
@@ -404,7 +407,7 @@ Then('the linked image is sealed') do
   expect(page).to have_current_path(/capsule\.html/)
   image_block = Capsule.find_by!(title: 'My image capsule').design.fetch('sealed_blocks').find { |block| block['image_url'] }
 
-  expect(image_block.fetch('image_url')).to eq('https://images.unsplash.com/photo-1500530855697-b586d89ba3ee')
+  expect(image_block.fetch('image_url')).to eq('https://image.example.test/photo.jpg')
 end
 
 Then('the uploaded image is sealed') do
