@@ -2,7 +2,7 @@
 
 FutureMe is a digital time-capsule app. Signed-in users create a private poster with text, images, audio, and video, seal it until a future date, and reopen or edit their own capsules. Owners can also add email recipients, who receive a link when the capsule is sealed and when it unlocks.
 
-## Iteration 2 submission
+## Final demo
 
 - **Working SaaS prototype:** <https://futureme-app-dc26216c7316.herokuapp.com/>
 - **GitHub repository:** <https://github.com/asb2332-bit/futureme>
@@ -18,7 +18,7 @@ FutureMe is a digital time-capsule app. Signed-in users create a private poster 
 | Sammy | sn3136 |
 | Yiyao | yz5137 |
 
-## What's new since Iteration 1
+## Final version highlights
 
 - Redesigned capsule-creation UI with a custom, draggable poster editor
 - Ported the poster editor UI to React for a more responsive editing experience

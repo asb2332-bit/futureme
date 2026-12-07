@@ -6,8 +6,8 @@ with text, images, audio, and video, seal it until a future date, and reopen or
 edit their own capsules. Owners can also add email recipients, who receive a
 link when the capsule is sealed and when it unlocks.
 
-ITERATION 2 SUBMISSION
-======================
+FINAL DEMO
+==========
 
 Working SaaS prototype:
 https://futureme-app-dc26216c7316.herokuapp.com/
@@ -26,8 +26,8 @@ Amit    — asb2332
 Sammy   — sn3136
 Yiyao   — yz5137
 
-WHAT'S NEW SINCE ITERATION 1
-============================
+FINAL VERSION HIGHLIGHTS
+========================
 
 - Redesigned capsule-creation UI with a custom, draggable poster editor
 - Ported the poster editor UI to React for a more responsive editing experience
