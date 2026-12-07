@@ -245,8 +245,6 @@ Feature: Time capsules
     Given a capsule titled "A note from last year" unlocked yesterday with the message "Keep believing in yourself."
     When I visit FutureMe
     And I open "A note from last year"
-    Then I see "Ready to open"
-    When I click "Break the seal"
     Then I see "A note from last year"
     And I see "Keep believing in yourself."
 
