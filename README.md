@@ -94,6 +94,7 @@ CLOUDINARY_CLOUD_NAME=your-cloud-name
 CLOUDINARY_API_KEY=your-api-key
 CLOUDINARY_API_SECRET=your-api-secret
 GOOGLE_CLIENT_ID=your-google-client-id
+GOOGLE_CLIENT_SECRET=your-google-client-secret
 GOOGLE_PICKER_API_KEY=your-google-picker-api-key
 GOOGLE_CLOUD_PROJECT_NUMBER=your-google-project-number
 ```
