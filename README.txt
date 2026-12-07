@@ -26,24 +26,6 @@ Amit    — asb2332
 Sammy   — sn3136
 Yiyao   — yz5137
 
-FINAL VERSION HIGHLIGHTS
-========================
-
-- Redesigned capsule-creation UI with a custom, draggable poster editor
-- Ported the poster editor UI to React for a more responsive editing experience
-- Google Drive media import
-- Seal and unlock email notifications for recipients
-
-FEATURES
-========
-
-- Email/password accounts and private capsule ownership
-- Custom, draggable poster layouts with text, linked or uploaded images, audio,
-  and video
-- Google Drive media import when Google Picker credentials are configured
-- Future unlock dates, owner editing, and recipient delivery links
-- Seal and unlock email notifications for up to 20 recipients
-
 REQUIREMENTS
 ============
 

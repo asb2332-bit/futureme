@@ -18,21 +18,6 @@ FutureMe is a digital time-capsule app. Signed-in users create a private poster 
 | Sammy | sn3136 |
 | Yiyao | yz5137 |
 
-## Final version highlights
-
-- Redesigned capsule-creation UI with a custom, draggable poster editor
-- Ported the poster editor UI to React for a more responsive editing experience
-- Google Drive media import
-- Seal and unlock email notifications for recipients
-
-## Features
-
-- Email/password accounts and private capsule ownership
-- Custom, draggable poster layouts with text, linked or uploaded images, audio, and video
-- Google Drive media import when Google Picker credentials are configured
-- Future unlock dates, owner editing, and recipient delivery links
-- Seal and unlock email notifications for up to 20 recipients
-
 ## Requirements
 
 - Ruby 3.3.8 and Bundler
