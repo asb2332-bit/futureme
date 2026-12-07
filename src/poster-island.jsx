@@ -146,6 +146,13 @@ function PosterIsland({ poster, activeEditors = [], messageText, selectedBlockId
       <div className="poster-text-editor" contentEditable={editing} suppressContentEditableWarning
         onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); const editor = event.currentTarget; setEditingTextId(id); requestAnimationFrame(() => editor.focus()); }}
         onPointerDown={(event) => { if (editing) event.stopPropagation(); }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            document.execCommand("insertText", false, "\n");
+            onTextChange(id, event.currentTarget.textContent);
+          }
+        }}
         onCompositionStart={(event) => {
           composingBlocksRef.current.set(id, { text: event.currentTarget.textContent });
           callbacksRef.current.onTextCompositionStart?.(id, selectionOffsets(event.currentTarget));
