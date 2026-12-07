@@ -7,7 +7,7 @@ let countdownTimer;
 let justSealed = params.get("sealed") === "1";
 
 function backLink() {
-  return '<a class="back" href="/">← All capsules</a>';
+  return '<a class="back" href="/archive.html">← All capsules</a>';
 }
 
 function sealedAt(capsule) {
