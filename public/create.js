@@ -259,7 +259,6 @@ function updateBlock(id, changes, mode) {
   renderPoster();
 }
 function updateText(id, text) {
-  if (id === "title" && editingCapsuleId) return;
   const position = selection();
   collaboration?.reportActivity("typing", id);
   if (id === "title") {
@@ -373,7 +372,6 @@ function restoreTitleBlock() { updateBlock("title", { visible: true }); selected
 function makeSelectedTextTitle() {
   const block = poster().blocks[selectedBlockId];
   if (!block || block.kind !== "text") { formErrors.textContent = "Select a text block to make it the title."; return; }
-  if (editingCapsuleId) { formErrors.textContent = "The title is fixed once the draft is created."; return; }
   if (!collaboration?.synced && guestPoster) {
     guestPoster.title = block.text; titleText = block.text; titleInput.value = block.text;
     guestPoster.blocks[selectedBlockId].visible = false; guestPoster.deleted[selectedBlockId] = true;
@@ -604,7 +602,7 @@ function setGuestRecipientGate(required) {
 }
 function setSaving(value) {
   saving = value; savingOverlay.hidden = !value;
-  sealButton.disabled = !signedIn || value || Boolean(sealAt) || !["connected", "saved"].includes(collaborationStatus);
+  sealButton.disabled = !signedIn || value || Boolean(sealAt) || !sealTimeIsSchedulable() || !["connected", "saved"].includes(collaborationStatus);
 }
 function showSealingOverlay() {
   $("#saving-title").textContent = "Sealing your capsule…";
@@ -674,7 +672,6 @@ function setCollaborationStatus(status, detail) {
   const label = status === "error" ? `Poster collaboration stopped: ${detail || "the server rejected the update"}.` : labels[status];
   const element = $("#collaboration-status"); element.textContent = label || ""; element.hidden = !label;
   const connected = ["connected", "pending", "saved"].includes(status);
-  titleInput.readOnly = Boolean(editingCapsuleId);
   const mediaReady = draft && Boolean(editingCapsuleId) && connected;
   [imageInput, audioInput, videoInput].forEach((input) => { input.disabled = !mediaReady; });
   setCollaborationControls(connected);
@@ -1156,7 +1153,10 @@ window.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); collaboration?.undo(); return; }
   if ((event.key === "Delete" || event.key === "Backspace") && !event.target.isContentEditable && !/^(TEXTAREA|SELECT|INPUT)$/.test(event.target.tagName)) { event.preventDefault(); deleteSelectedBlock(); }
 });
-sealButton.addEventListener("click", () => scheduleSeal().catch((error) => { setSaving(false); formErrors.textContent = error.message; }));
+sealButton.addEventListener("click", () => scheduleSeal().catch((error) => {
+  setSaving(false); formErrors.textContent = error.message;
+  formErrors.scrollIntoView({ behavior: "smooth", block: "center" });
+}));
 $("#guest-login").addEventListener("click", () => saveGuestDraft().finally(() => location.assign("/login?return_to=/create.html")));
 cancelSealButton.addEventListener("click", () => cancelSealSchedule().catch((error) => { formErrors.textContent = error.message; }));
 document.querySelectorAll("[data-show-step]").forEach((button) => button.addEventListener("click", () => showStep(button.dataset.showStep, true)));

@@ -162,9 +162,6 @@ class Api::CapsulesController < ApplicationController
     end
     return render json: { error: "Unsupported file type. Attach images, audio, or video." }, status: :unprocessable_entity if params[:capsule]&.key?(:document_signed_ids)
     submitted_data = capsule_params
-    if submitted_data[:title].present? && submitted_data[:title] != @capsule.title
-      return render json: { error: "The title cannot be changed after the draft is created." }, status: :conflict
-    end
     if submitted_data[:draft] && !@capsule.draft?
       return render json: { error: "A sealed capsule cannot become a draft." }, status: :unprocessable_entity
     end

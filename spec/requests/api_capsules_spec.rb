@@ -134,15 +134,6 @@ RSpec.describe 'Capsules API', type: :request do
     expect(capsule.reload.title).to eq('Draft')
   end
 
-  it 'does not allow a draft title to change after creation' do
-    capsule = user.capsules.create!(title: 'Draft', message: '', draft: true)
-
-    patch api_capsule_path(capsule), params: { capsule: { title: 'Changed' } }, as: :json
-
-    expect(response).to have_http_status(:conflict)
-    expect(capsule.reload.title).to eq('Draft')
-  end
-
   it 'creates a locked capsule without exposing its message' do
     expect {
       post api_capsules_path, params: { capsule: { title: 'Graduation', message: 'Proud of you!', unlock_at: 1.day.from_now } }, as: :json
