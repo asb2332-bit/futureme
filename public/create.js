@@ -214,7 +214,7 @@ function reconcileInput(id, value, position) {
 function syncInputs(position) {
   const value = poster();
   titleText = value.title;
-  if (collaboration?.synced) messageText = collaboration.message.toString();
+  messageText = collaboration?.message.toString() ?? messageText;
   reconcileInput("title", titleText, position?.id === "title" ? position : null);
   reconcileInput("message", messageText, position?.id === "message" ? position : null);
   backgroundInput.value = value.theme.background_color;
