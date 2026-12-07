@@ -10,7 +10,7 @@ ITERATION 2 SUBMISSION
 ======================
 
 Working SaaS prototype:
-https://calm-shore-09946-2d1c172059b3.herokuapp.com/
+https://futureme-app-dc26216c7316.herokuapp.com/
 
 GitHub repository:
 https://github.com/asb2332-bit/futureme

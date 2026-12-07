@@ -4,7 +4,7 @@ FutureMe is a digital time-capsule app. Signed-in users create a private poster 
 
 ## Iteration 2 submission
 
-- **Working SaaS prototype:** <https://calm-shore-09946-2d1c172059b3.herokuapp.com/>
+- **Working SaaS prototype:** <https://futureme-app-dc26216c7316.herokuapp.com/>
 - **GitHub repository:** <https://github.com/asb2332-bit/futureme>
 - **Cucumber user stories:** [`features/`](features/)
 - **RSpec tests:** [`spec/`](spec/)
