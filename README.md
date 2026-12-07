@@ -72,10 +72,12 @@ docker compose down
 
 Heroku exposes one public port. This app's `web` process starts Puma and the collaboration gateway locally, while `scripts/heroku-proxy.mjs` forwards normal requests to Puma and WebSocket requests at `/collaboration` to the gateway. The `worker` process runs both scheduled sealing and notifications.
 
+Copy the exact Web URL reported by `heroku apps:info --app YOUR_APP`; do not construct it from the app name.
+
 ```sh
 heroku buildpacks:add heroku/nodejs --index 1 -a YOUR_APP
 heroku config:set NODE_ENV=production \
-  COLLABORATION_ORIGIN=https://YOUR_APP.herokuapp.com \
+  COLLABORATION_ORIGIN=YOUR_HEROKU_WEB_URL \
   COLLABORATION_BIND_HOST=127.0.0.1 \
   COLLABORATION_VERIFY_URL=http://127.0.0.1:3000/api/collaboration/verify \
   -a YOUR_APP
@@ -83,7 +85,7 @@ heroku ps:scale web=1 worker=1 -a YOUR_APP
 git push heroku HEAD:main
 ```
 
-Set the production Cloudinary and mail configuration listed below, plus `RAILS_MASTER_KEY`, `RAILS_SERVE_STATIC_FILES=1`, and `FUTUREME_PUBLIC_URL=https://YOUR_APP.herokuapp.com`. Add the Heroku URL to Google OAuth's authorized origins and redirect URIs.
+Set the production Cloudinary and mail configuration listed below, plus `RAILS_MASTER_KEY`, `RAILS_SERVE_STATIC_FILES=1`, and `FUTUREME_PUBLIC_URL=YOUR_HEROKU_WEB_URL`. Add the Heroku Web URL to Google OAuth's authorized origins and redirect URIs.
 
 ## Optional integrations
 
