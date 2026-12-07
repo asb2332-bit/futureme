@@ -461,6 +461,8 @@ body { margin: 0; }
 .editor-canvas { max-width: 500px; isolation: isolate; box-shadow: var(--lift); }
 .poster-block { position: absolute; display: grid; place-items: center; overflow: hidden; padding: 1.2cqw; border: 1.5px dashed transparent; cursor: grab; text-align: center; touch-action: none; }
 .poster-block.selected { overflow: visible; border: 2px solid var(--blue); z-index: 3; }
+.poster-text-editor { width: 100%; min-height: 1em; outline: 0; white-space: pre-wrap; }
+.poster-text-editor[contenteditable="true"] { cursor: text; outline: 2px solid var(--blue); }
 /* Media controls remain usable when another selected block overlaps them. */
 .poster-media-block { z-index: 4; }
 .poster-title-block { font-size: 8cqw; font-weight: 700; }.poster-message-block { font-size: 5cqw; white-space: pre-wrap; }.sealed-block { font-size: 4cqw; white-space: pre-wrap; }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
@@ -46,6 +46,7 @@ function PosterIsland({ poster, activeEditors = [], messageText, selectedBlockId
   const canvasRef = useRef(null);
   const interactionRef = useRef(null);
   const composingBlocksRef = useRef(new Map());
+  const [editingTextId, setEditingTextId] = useState(null);
   const callbacksRef = useRef({ onBlockChange, onInteractionEnd, onTextCompositionStart, onTextCompositionEnd });
   callbacksRef.current = { onBlockChange, onInteractionEnd, onTextCompositionStart, onTextCompositionEnd };
 
@@ -139,24 +140,27 @@ function PosterIsland({ poster, activeEditors = [], messageText, selectedBlockId
     const label = block.kind === "title" ? "Title" : block.kind === "message" ? "Message" : "Text block";
     const composing = composingBlocksRef.current.get(id);
     const displayText = composing?.text ?? text;
+    const editing = editingTextId === id;
     return <div key={id} className={`pb ${block.kind === "text" ? "note" : block.kind} poster-block sealed-block poster-${block.kind}-block${selected ? " selected" : ""}`} style={blockStyle(block)} aria-label={label} data-block-id={id}
-      contentEditable={false} suppressContentEditableWarning
-      onPointerDown={(event) => { if (!event.currentTarget.isContentEditable) start(event, id, block); else onSelect(id); }}
-      onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.contentEditable = "true"; event.currentTarget.focus(); }}
-      onCompositionStart={(event) => {
-        composingBlocksRef.current.set(id, { text: event.currentTarget.textContent });
-        callbacksRef.current.onTextCompositionStart?.(id, selectionOffsets(event.currentTarget));
-      }}
-      onCompositionEnd={(event) => {
-        const value = event.currentTarget.textContent;
-        setTimeout(() => {
-          composingBlocksRef.current.delete(id);
-          callbacksRef.current.onTextCompositionEnd?.(id, value);
-        });
-      }}
-      onBlur={(event) => { event.currentTarget.contentEditable = "false"; }}
-      onInput={(event) => { if (!composingBlocksRef.current.has(id)) onTextChange(id, event.currentTarget.textContent); }}>
-      {displayText || (block.kind === "title" ? "Your title" : block.kind === "message" ? "Your sealed message" : "New text")}{selected && handles(id, block)}
+      onPointerDown={(event) => { if (!(editing && event.target.closest?.(".poster-text-editor"))) start(event, id, block); }}>
+      <div className="poster-text-editor" contentEditable={editing} suppressContentEditableWarning
+        onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); const editor = event.currentTarget; setEditingTextId(id); requestAnimationFrame(() => editor.focus()); }}
+        onPointerDown={(event) => { if (editing) event.stopPropagation(); }}
+        onCompositionStart={(event) => {
+          composingBlocksRef.current.set(id, { text: event.currentTarget.textContent });
+          callbacksRef.current.onTextCompositionStart?.(id, selectionOffsets(event.currentTarget));
+        }}
+        onCompositionEnd={(event) => {
+          const value = event.currentTarget.textContent;
+          setTimeout(() => {
+            composingBlocksRef.current.delete(id);
+            callbacksRef.current.onTextCompositionEnd?.(id, value);
+          });
+        }}
+        onBlur={() => setEditingTextId(null)}
+        onInput={(event) => { if (!composingBlocksRef.current.has(id)) onTextChange(id, event.currentTarget.textContent); }}>
+        {displayText || (block.kind === "title" ? "Your title" : block.kind === "message" ? "Your sealed message" : "New text")}
+      </div>{selected && handles(id, block)}
     </div>;
   };
   const mediaBlock = (id, block) => {

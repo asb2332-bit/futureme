@@ -680,18 +680,19 @@ function textOffset(element, node, offset) {
 function selection() {
   if (document.activeElement === titleInput) return { id: "title", start: titleInput.selectionStart, end: titleInput.selectionEnd };
   if (document.activeElement === messageInput) return { id: "message", start: messageInput.selectionStart, end: messageInput.selectionEnd };
-  const block = document.activeElement?.closest?.("[data-block-id]");
+  const editor = document.activeElement?.closest?.(".poster-text-editor");
+  const block = editor?.closest("[data-block-id]");
   const current = document.getSelection();
-  if (!block?.isContentEditable || !current?.rangeCount || !block.contains(current.anchorNode) || !block.contains(current.focusNode)) return null;
-  return { id: block.dataset.blockId, start: textOffset(block, current.anchorNode, current.anchorOffset), end: textOffset(block, current.focusNode, current.focusOffset) };
+  if (!editor?.isContentEditable || !block || !current?.rangeCount || !editor.contains(current.anchorNode) || !editor.contains(current.focusNode)) return null;
+  return { id: block.dataset.blockId, start: textOffset(editor, current.anchorNode, current.anchorOffset), end: textOffset(editor, current.focusNode, current.focusOffset) };
 }
 function restorePosterSelection(position) {
   if (!position?.id || !Number.isInteger(position.start)) return;
-  const block = posterPreview.querySelector(`[data-block-id="${CSS.escape(position.id)}"]`);
-  if (!block?.isContentEditable) return;
-  const node = block.firstChild;
+  const editor = posterPreview.querySelector(`[data-block-id="${CSS.escape(position.id)}"] .poster-text-editor`);
+  if (!editor?.isContentEditable) return;
+  const node = editor.firstChild;
   const offset = Math.min(position.start, node?.textContent.length || 0);
-  const range = document.createRange(); range.setStart(node || block, offset); range.collapse(true);
+  const range = document.createRange(); range.setStart(node || editor, offset); range.collapse(true);
   const current = document.getSelection(); current.removeAllRanges(); current.addRange(range);
 }
 function showRemoteMessage(message, position) {
