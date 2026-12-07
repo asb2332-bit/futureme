@@ -97,7 +97,7 @@ class Api::CapsulesController < ApplicationController
   end
 
   def open
-    return head :forbidden if @capsule.draft? || @capsule.locked?
+    return head :forbidden if @capsule.draft? || @capsule.locked? || @capsule.user_id == current_user.id
 
     @capsule.with_lock { @capsule.update!(opened_at: Time.current) unless @capsule.opened_at }
     render json: capsule_json(@capsule, include_message: true)

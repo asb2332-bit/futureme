@@ -9,21 +9,14 @@ RSpec.describe 'Capsules API', type: :request do
     JSON.parse(response.body)
   end
 
-  it 'records the owner breaking the seal once, after the unlock time' do
+  it 'does not mark a capsule opened when its owner views it' do
     capsule = user.capsules.create!(title: 'Letter', message: 'Later', unlock_at: 1.day.from_now)
-    post "/api/capsules/#{capsule.id}/open", as: :json
-    expect(response).to have_http_status(:forbidden)
-    expect(capsule.reload.opened_at).to be_nil
-
     capsule.update_column(:unlock_at, 1.day.ago)
 
     post "/api/capsules/#{capsule.id}/open", as: :json
-    expect(response_body).to include('opened' => true, 'message' => 'Later')
-    first_open = capsule.reload.opened_at
-    post "/api/capsules/#{capsule.id}/open", as: :json
-    expect(capsule.reload.opened_at).to eq(first_open)
-    get api_capsules_path
-    expect(response_body.first).to include('opened' => true)
+
+    expect(response).to have_http_status(:forbidden)
+    expect(capsule.reload.opened_at).to be_nil
   end
 
   it 'schedules and cancels automatic sealing for an owner' do

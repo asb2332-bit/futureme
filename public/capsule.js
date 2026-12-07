@@ -333,7 +333,7 @@ async function loadCapsule() {
       const scopedSession = await deleteSession(capsule);
       showLocked(capsule, scopedSession.csrf_token);
     } else {
-      showOpened(capsule.opened ? capsule : await openCapsule(capsule, session.csrf_token));
+      showOpened(!capsule.owner && !capsule.opened ? await openCapsule(capsule, session.csrf_token) : capsule);
     }
   } catch (error) {
     showUnreachable();
