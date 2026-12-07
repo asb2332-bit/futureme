@@ -45,6 +45,9 @@ RSpec.describe 'Capsule recipients', type: :request do
     expect(emails.last.text_part.body.decoded).not_to include('Private memory')
     get api_capsule_path(capsule)
     expect(response.parsed_body).to include('locked' => false, 'message' => 'Private memory')
+    post "#{api_capsule_path(capsule)}/open", as: :json
+    expect(response.parsed_body).to include('opened' => true, 'message' => 'Private memory')
+    expect(capsule.reload.opened_at).to be_present
   end
 
   it 'keeps delivery recipients on a draft and notifies them only after sealing' do

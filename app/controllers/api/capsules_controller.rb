@@ -209,9 +209,9 @@ class Api::CapsulesController < ApplicationController
 
   def set_capsule
     capsule_id = params[:id] || params[:capsule_id]
-    scope = %w[destroy open].include?(action_name) ? current_user.capsules : accessible_capsules
+    scope = action_name == "destroy" ? current_user.capsules : accessible_capsules
     @capsule = scope.find_by(id: capsule_id)
-    if !@capsule && action_name == "show"
+    if !@capsule && %w[show open].include?(action_name)
       @capsule = Capsule.joins(:recipients).where(capsule_recipients: { email: current_user.email_address, id: Array(session[:verified_capsule_recipient_ids]) }).find_by(id: capsule_id)
     end
     raise ActiveRecord::RecordNotFound unless @capsule

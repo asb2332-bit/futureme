@@ -293,6 +293,15 @@ function showUnreachable() {
   document.querySelector("#reload").addEventListener("click", () => window.location.reload());
 }
 
+async function openCapsule(capsule, csrfToken) {
+  const response = await fetch(`/api/capsules/${encodeURIComponent(capsule.id)}/open`, {
+    method: "POST", headers: { Accept: "application/json", "X-CSRF-Token": csrfToken }
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+  return body;
+}
+
 async function deleteSession(capsule) {
   const action = `/capsules/${encodeURIComponent(capsule.id)}/delete`;
   try {
@@ -324,7 +333,7 @@ async function loadCapsule() {
       const scopedSession = await deleteSession(capsule);
       showLocked(capsule, scopedSession.csrf_token);
     } else {
-      showOpened(capsule);
+      showOpened(capsule.opened ? capsule : await openCapsule(capsule, session.csrf_token));
     }
   } catch (error) {
     showUnreachable();
