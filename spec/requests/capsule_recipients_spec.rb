@@ -27,7 +27,7 @@ RSpec.describe 'Capsule recipients', type: :request do
     login(recipient)
     expect(response).to redirect_to(link)
     get api_capsule_path(capsule)
-    expect(response).to have_http_status(:not_found)
+    expect(response.parsed_body).to include('locked' => true, 'message' => nil, 'owner' => false)
     get link
     expect(response).to redirect_to("/capsule.html?id=#{capsule.id}")
     get api_capsule_path(capsule)
@@ -35,7 +35,7 @@ RSpec.describe 'Capsule recipients', type: :request do
     get api_capsule_path(capsule), params: { editing: true }
     expect(response).to have_http_status(:not_found)
     patch api_capsule_path(capsule), params: { capsule: { title: 'Stolen' } }, as: :json
-    expect(response).to have_http_status(:not_found)
+    expect(response).to have_http_status(:conflict)
 
     capsule.update!(unlock_at: 1.minute.ago)
     capsule.recipients.first.deliver_pending!
@@ -48,6 +48,23 @@ RSpec.describe 'Capsule recipients', type: :request do
     post "#{api_capsule_path(capsule)}/open", as: :json
     expect(response.parsed_body).to include('opened' => true, 'message' => 'Private memory')
     expect(capsule.reload.opened_at).to be_present
+  end
+
+  it 'keeps an opened delivery capsule in the recipient archive' do
+    capsule = owner.capsules.create!(title: 'For you', message: 'Welcome back', unlock_at: 1.day.from_now)
+    capsule.update_column(:unlock_at, 1.minute.ago)
+    capsule.recipients.create!(email: recipient.email_address)
+    login(recipient)
+
+    get api_capsules_path
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include(include('id' => capsule.id, 'title' => 'For you', 'owner' => false, 'opened' => false))
+
+    post "#{api_capsule_path(capsule)}/open", as: :json
+    get api_capsules_path
+
+    expect(response.parsed_body).to include(include('id' => capsule.id, 'opened' => true))
   end
 
   it 'keeps delivery recipients on a draft and notifies them only after sealing' do

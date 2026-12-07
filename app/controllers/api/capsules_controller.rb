@@ -218,7 +218,11 @@ class Api::CapsulesController < ApplicationController
   end
 
   def accessible_capsules
-    Capsule.where(user_id: current_user.id).or(Capsule.where(draft: true, id: CapsuleEditor.where(user_id: current_user.id).select(:capsule_id)))
+    owned_or_editable = Capsule.where(user_id: current_user.id)
+      .or(Capsule.where(draft: true, id: CapsuleEditor.where(user_id: current_user.id).select(:capsule_id)))
+    recipient_capsule_ids = CapsuleRecipient.where(email: current_user.email_address, notification_only: false).select(:capsule_id)
+
+    owned_or_editable.or(Capsule.where(draft: false, id: recipient_capsule_ids))
   end
 
   def capsule_params
