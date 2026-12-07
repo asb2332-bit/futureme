@@ -327,6 +327,7 @@ function deleteSelectedBlock() {
   if (!collaboration?.synced && guestPoster) {
     const blockIds = block.attachment_id ? Object.entries(guestPoster.blocks).filter(([, item]) => item.attachment_id === block.attachment_id).map(([blockId]) => blockId) : [id];
     blockIds.forEach((blockId) => { guestPoster.deleted[blockId] = true; });
+    if (id === "message") { messageText = ""; messageInput.value = ""; }
     if (block.attachment_id) {
       guestMedia = guestMedia.filter((item) => item.id !== block.attachment_id);
       mediaManifest = mediaManifest.filter((item) => item.id !== block.attachment_id);
@@ -344,8 +345,17 @@ function deleteSelectedBlock() {
     }
     const blocks = collaboration?.poster.get("blocks");
     const deleted = collaboration?.poster.get("deleted");
-    if (id === "title" || id === "message") transact(() => blocks.get(id).set("visible", false));
-    else transact(() => referencedIds.forEach((blockId) => { blocks.get(blockId).set("visible", false); deleted.set(blockId, true); }), false);
+    if (id === "message") {
+      messageText = ""; messageInput.value = "";
+      transact(() => {
+        blocks.get(id).set("visible", false);
+        collaboration.message.delete(0, collaboration.message.length);
+      });
+    } else if (id === "title") {
+      transact(() => blocks.get(id).set("visible", false));
+    } else {
+      transact(() => referencedIds.forEach((blockId) => { blocks.get(blockId).set("visible", false); deleted.set(blockId, true); }), false);
+    }
     selectedBlockId = "message";
     renderPoster();
   };
