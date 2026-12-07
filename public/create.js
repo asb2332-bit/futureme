@@ -511,6 +511,11 @@ function populateSealTimes(selected = "") {
   const firstMinute = date === localDate(minimum) ? minimum.getHours() * 60 + minimum.getMinutes() : 0;
   sealScheduleTimeInput.disabled = false;
   sealScheduleTimeInput.append(new Option("Choose a time", ""));
+  const selectedMinute = /^\d{2}:\d{2}$/.test(selected) ? Number(selected.slice(0, 2)) * 60 + Number(selected.slice(3)) : -1;
+  if (selectedMinute >= 0 && selectedMinute < firstMinute) {
+    const hour = Math.floor(selectedMinute / 60);
+    sealScheduleTimeInput.append(new Option(`${hour % 12 || 12}:${String(selectedMinute % 60).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"} — no longer available`, selected, false, true));
+  }
   for (let minute = firstMinute; minute < 24 * 60; minute += 1) {
     const hours = String(Math.floor(minute / 60)).padStart(2, "0");
     const minutes = String(minute % 60).padStart(2, "0");
