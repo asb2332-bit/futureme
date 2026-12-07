@@ -150,7 +150,6 @@ function PosterIsland({ poster, activeEditors = [], messageText, selectedBlockId
           if (event.key === "Enter") {
             event.preventDefault();
             document.execCommand("insertLineBreak");
-            onTextChange(id, event.currentTarget.innerText);
           }
         }}
         onCompositionStart={(event) => {
