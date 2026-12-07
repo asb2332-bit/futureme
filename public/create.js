@@ -90,7 +90,11 @@ const themePresets = {
 
 function uuid() { return crypto.randomUUID(); }
 function normalizeGuestPoster(value = {}) {
-  return { schema: 2, title: value.title || "", theme: { ...defaults.theme, ...(value.theme || {}) }, blocks: { ...structuredClone(defaults.blocks), ...(value.blocks || {}) }, deleted: { ...(value.deleted || {}) } };
+  const blocks = { ...structuredClone(defaults.blocks), ...(value.blocks || {}) };
+  const deleted = { ...(value.deleted || {}) };
+  blocks.title = { ...blocks.title, visible: true };
+  delete deleted.title;
+  return { schema: 2, title: value.title || "", theme: { ...defaults.theme, ...(value.theme || {}) }, blocks, deleted };
 }
 function poster() {
   if (!collaboration?.synced) return guestPoster ? { ...normalizeGuestPoster(guestPoster), title: titleText } : legacyPoster();
@@ -108,13 +112,15 @@ function poster() {
   const deleted = {};
   root.get("deleted")?.forEach((value, id) => { deleted[id] = value; });
   if (!hasStoredBlocks) Object.keys(defaults.blocks).forEach((id) => { delete deleted[id]; });
+  blocks.title = { ...blocks.title, visible: true };
+  delete deleted.title;
   return { schema: root.get("schema"), title: root.get("title")?.toString() || "", theme, blocks, deleted };
 }
 function legacyPoster() {
   if (!legacyDesign) return { ...defaults, title: titleText, blocks: structuredClone(defaults.blocks), theme: { ...defaults.theme }, deleted: {} };
   const blocks = structuredClone(defaults.blocks);
   Object.assign(blocks.icon, legacyDesign.icon_block);
-  blocks.title = { ...blocks.title, ...(legacyDesign.title_block || {}), visible: !(legacyDesign.hidden_blocks || []).includes("title") };
+  blocks.title = { ...blocks.title, ...(legacyDesign.title_block || {}), visible: true };
   blocks.message = { ...blocks.message, ...(legacyDesign.message_block || {}), visible: !(legacyDesign.hidden_blocks || []).includes("message") };
   (legacyDesign.sealed_blocks || []).forEach((block, index) => {
     const kind = block.media_type || (block.image_url || Number.isInteger(block.image_index) ? "image" : "text");
@@ -175,7 +181,7 @@ function renderPoster() {
     return row;
   }));
   $("#restore-title-block").hidden = value.blocks.title?.visible !== false;
-  $("#remove-layer").hidden = !selectedBlockId || selectedBlockId === "icon";
+  $("#remove-layer").hidden = !selectedBlockId || ["icon", "title"].includes(selectedBlockId);
   $("#remove-layer").textContent = "Remove selected layer";
   $("#remove-layer").disabled = !collaboration?.synced;
   $("#poster-icon").value = value.theme.icon ?? "⏳";
@@ -253,6 +259,7 @@ function updateBlock(id, changes, mode) {
   renderPoster();
 }
 function updateText(id, text) {
+  if (id === "title" && editingCapsuleId) return;
   const position = selection();
   collaboration?.reportActivity("typing", id);
   if (id === "title") {
@@ -323,7 +330,7 @@ function addBlock(block) {
 function deleteSelectedBlock() {
   const id = selectedBlockId;
   const block = poster().blocks[id];
-  if (!block) return;
+  if (!block || id === "title") return;
   if (!collaboration?.synced && guestPoster) {
     const blockIds = block.attachment_id ? Object.entries(guestPoster.blocks).filter(([, item]) => item.attachment_id === block.attachment_id).map(([blockId]) => blockId) : [id];
     blockIds.forEach((blockId) => { guestPoster.deleted[blockId] = true; });
@@ -366,6 +373,7 @@ function restoreTitleBlock() { updateBlock("title", { visible: true }); selected
 function makeSelectedTextTitle() {
   const block = poster().blocks[selectedBlockId];
   if (!block || block.kind !== "text") { formErrors.textContent = "Select a text block to make it the title."; return; }
+  if (editingCapsuleId) { formErrors.textContent = "The title is fixed once the draft is created."; return; }
   if (!collaboration?.synced && guestPoster) {
     guestPoster.title = block.text; titleText = block.text; titleInput.value = block.text;
     guestPoster.blocks[selectedBlockId].visible = false; guestPoster.deleted[selectedBlockId] = true;
@@ -645,7 +653,11 @@ function ensureDefaultBlocks() {
   transact(() => {
     const blocks = collaboration.poster.get("blocks");
     Object.entries(defaults.blocks).forEach(([id, value]) => {
-      if (blocks.has(id)) return;
+      const existing = blocks.get(id);
+      if (existing) {
+        if ((id === "title" || (id === "message" && collaboration.message.toString().trim())) && !existing.get("visible")) existing.set("visible", true);
+        return;
+      }
       const block = new window.CapsuleCollaboration.Y.Map();
       Object.entries(value).forEach(([key, field]) => block.set(key, field));
       blocks.set(id, block);
@@ -662,6 +674,7 @@ function setCollaborationStatus(status, detail) {
   const label = status === "error" ? `Poster collaboration stopped: ${detail || "the server rejected the update"}.` : labels[status];
   const element = $("#collaboration-status"); element.textContent = label || ""; element.hidden = !label;
   const connected = ["connected", "pending", "saved"].includes(status);
+  titleInput.readOnly = Boolean(editingCapsuleId);
   const mediaReady = draft && Boolean(editingCapsuleId) && connected;
   [imageInput, audioInput, videoInput].forEach((input) => { input.disabled = !mediaReady; });
   setCollaborationControls(connected);

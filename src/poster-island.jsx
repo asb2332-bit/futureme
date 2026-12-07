@@ -143,29 +143,29 @@ function PosterIsland({ poster, activeEditors = [], messageText, selectedBlockId
     const editing = editingTextId === id;
     return <div key={id} className={`pb ${block.kind === "text" ? "note" : block.kind} poster-block sealed-block poster-${block.kind}-block${selected ? " selected" : ""}`} style={blockStyle(block)} aria-label={label} data-block-id={id}
       onPointerDown={(event) => { if (!(editing && event.target.closest?.(".poster-text-editor"))) start(event, id, block); }}>
-      <div className="poster-text-editor" contentEditable={editing} suppressContentEditableWarning
-        onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); const editor = event.currentTarget; setEditingTextId(id); requestAnimationFrame(() => editor.focus()); }}
+      <div className="poster-text-editor" contentEditable={editing && block.kind !== "title"} suppressContentEditableWarning
+        onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); if (block.kind === "title") return; const editor = event.currentTarget; setEditingTextId(id); requestAnimationFrame(() => editor.focus()); }}
         onPointerDown={(event) => { if (editing) event.stopPropagation(); }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            document.execCommand("insertText", false, "\n");
-            onTextChange(id, event.currentTarget.textContent);
+            document.execCommand("insertLineBreak");
+            onTextChange(id, event.currentTarget.innerText);
           }
         }}
         onCompositionStart={(event) => {
-          composingBlocksRef.current.set(id, { text: event.currentTarget.textContent });
+          composingBlocksRef.current.set(id, { text: event.currentTarget.innerText });
           callbacksRef.current.onTextCompositionStart?.(id, selectionOffsets(event.currentTarget));
         }}
         onCompositionEnd={(event) => {
-          const value = event.currentTarget.textContent;
+          const value = event.currentTarget.innerText;
           setTimeout(() => {
             composingBlocksRef.current.delete(id);
             callbacksRef.current.onTextCompositionEnd?.(id, value);
           });
         }}
         onBlur={() => setEditingTextId(null)}
-        onInput={(event) => { if (!composingBlocksRef.current.has(id)) onTextChange(id, event.currentTarget.textContent); }}>
+        onInput={(event) => { if (!composingBlocksRef.current.has(id)) onTextChange(id, event.currentTarget.innerText); }}>
         {displayText || (block.kind === "title" ? "Your title" : block.kind === "message" ? "Your sealed message" : "New text")}
       </div>{selected && handles(id, block)}
     </div>;

@@ -143,7 +143,7 @@ test("Postgres-backed WebSocket sync persists a Yjs update", { skip: !databaseUr
   }
 });
 
-test("Postgres-backed gateway merges edits and identifies the active editors in a four-user draft", { skip: !databaseUrl }, async () => {
+test("Postgres-backed gateway preserves the title and identifies active editors in a four-user draft", { skip: !databaseUrl }, async () => {
   const pool = new Pool({ connectionString: databaseUrl });
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const sockets = [];
@@ -216,16 +216,15 @@ test("Postgres-backed gateway merges edits and identifies the active editors in 
     ownerDocument.destroy();
     collaboratorDocument.destroy();
 
-    const ownerAck = nextMessage(owner.socket);
+    const ownerError = nextMessage(owner.socket);
     owner.socket.send(JSON.stringify({ type: "update", id: "owner-title", update: Buffer.from(ownerUpdate).toString("base64") }));
-    assert.deepEqual(await ownerAck, { type: "ack", id: "owner-title", revision: 1 });
-    const collaboratorAck = nextMessage(collaborator.socket);
+    assert.deepEqual(await ownerError, { type: "error", message: "Invalid poster update" });
+    const collaboratorError = nextMessage(collaborator.socket);
     collaborator.socket.send(JSON.stringify({ type: "update", id: "collaborator-title", update: Buffer.from(collaboratorUpdate).toString("base64") }));
-    assert.deepEqual(await collaboratorAck, { type: "ack", id: "collaborator-title", revision: 2 });
+    assert.deepEqual(await collaboratorError, { type: "error", message: "Invalid poster update" });
 
     const persisted = await pool.query("SELECT title, message, design FROM capsules WHERE id = $1", [capsuleId]);
-    assert.match(persisted.rows[0].title, /owner/);
-    assert.match(persisted.rows[0].title, /collaborator/);
+    assert.equal(persisted.rows[0].title, "Shared title");
     assert.equal(persisted.rows[0].message, "Hello");
     assert.equal(persisted.rows[0].design.theme.font, "sans");
 
@@ -249,7 +248,7 @@ test("Postgres-backed gateway merges edits and identifies the active editors in 
       { type: "activity", userId: Number(userIds[3]), email: emails[3], action: "dragging", block: "message", colorIndex: third.sync.colorIndex }
     ]);
     const revision = await pool.query("SELECT revision FROM capsule_collaboration_documents WHERE capsule_id = $1", [capsuleId]);
-    assert.equal(Number(revision.rows[0].revision), 2);
+    assert.equal(Number(revision.rows[0].revision), 0);
   } finally {
     for (const socket of sockets) socket.terminate();
     await gateway?.close();

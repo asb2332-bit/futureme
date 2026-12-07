@@ -323,6 +323,7 @@ export class CollaborationStore {
         if (types.some((type, index) => type !== poster.get(["title", "theme", "blocks", "deleted"][index]))) throw new Error("Shared type replaced");
         for (const [id, type] of priorBlocks) if (types[2].get(id) !== type) throw new Error("Block replaced");
         next = validatePoster(document, this.options);
+        if (next.title !== before.title || !next.blocks.find((block) => block.id === "title")?.visible) throw new Error("Title changed");
         if (capsule.seal_at && (!next.title.trim() || (!next.message.trim() && !next.blocks.some((block) => block.kind === "text" && !next.deleted.has(block.id) && block.visible && block.text.trim())))) {
           throw new Error("Scheduled capsules need a title and message");
         }
