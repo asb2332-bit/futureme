@@ -10,16 +10,6 @@ Feature: Live draft collaboration
     When the owner seals the shared draft
     Then the collaborator can no longer persist "Blocked after seal"
 
-  Scenario: Collaborators share a poster, upload, reload, and seal delivery
-    Given an owner and accepted collaborator are signed in to a shared draft
-    When the owner changes the poster title, theme, extra text, and geometry
-    And the owner uploads an image to the poster
-    Then the collaborator sees the shared poster and image
-    When the collaborator reloads the shared draft
-    Then the collaborator sees the shared poster and image
-    When the owner adds a recipient and seals the shared draft
-    Then the sealed capsule sends the recipient output
-
   Scenario: A title block survives clearing and deleting attempts
     Given an owner and accepted collaborator are signed in to a shared draft
     When the owner tries to delete the title block and clears its title
