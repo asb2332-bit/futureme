@@ -124,6 +124,22 @@ test("keeps block creation and tombstones outside local undo", () => {
   assert.equal(deleted.get("note"), true);
 });
 
+test("redo restores a locally undone poster change", () => {
+  const client = new MessageCollaboration({ capsuleId: 1, csrfToken: "csrf", location: { hostname: "localhost" } });
+  client.synced = true;
+  const blocks = new Y.Map();
+  const note = new Y.Map(); note.set("x", 1);
+  blocks.set("note", note);
+  client.poster.set("blocks", blocks);
+
+  client.transact(() => { note.set("x", 2); });
+  client.stopCapturing();
+  client.undo();
+  assert.equal(note.get("x"), 1);
+  client.redo();
+  assert.equal(note.get("x"), 2);
+});
+
 test("restores a text selection after a remote insert", async () => {
   Socket.instances = [];
   let restored;

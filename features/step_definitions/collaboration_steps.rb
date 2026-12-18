@@ -246,6 +246,19 @@ When("the owner adds a poster text block") do
   end
 end
 
+When("the owner removes the selected poster text block") do
+  using_session(:collaboration_owner) do
+    find("body").send_keys(:delete)
+    expect(page).to have_no_css("#poster-preview [aria-label='Text block']", wait: 10)
+  end
+end
+
+Then("the collaborator no longer sees the poster text block") do
+  using_session(:collaboration_editor) do
+    expect(page).to have_no_css("#poster-preview [aria-label='Text block']", wait: 10)
+  end
+end
+
 When("the collaborator writes {string} in the poster text block") do |text|
   using_session(:collaboration_editor) do
     editor = find("#poster-preview [aria-label='Text block'] .poster-text-editor")

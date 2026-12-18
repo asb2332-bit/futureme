@@ -1155,7 +1155,8 @@ stage.addEventListener("drop", event => {
 });
 window.addEventListener("keydown", (event) => {
   if (event.target.closest?.("#personal-message, #personal-preview-stage")) return;
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); collaboration?.undo(); return; }
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? collaboration?.redo() : collaboration?.undo(); return; }
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y") { event.preventDefault(); collaboration?.redo(); return; }
   if ((event.key === "Delete" || event.key === "Backspace") && !event.target.isContentEditable && !/^(TEXTAREA|SELECT|INPUT)$/.test(event.target.tagName)) { event.preventDefault(); deleteSelectedBlock(); }
 });
 sealButton.addEventListener("click", () => scheduleSeal().catch((error) => {

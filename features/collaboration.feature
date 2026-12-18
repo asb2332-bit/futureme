@@ -33,6 +33,12 @@ Feature: Live draft collaboration
     And the collaborator writes "First line\nSecond line" in the poster text block
     Then the owner sees "First line\nSecond line" in the poster text block
 
+  Scenario: Removing a poster text block is shared
+    Given an owner and accepted collaborator are signed in to a shared draft
+    When the owner adds a poster text block
+    And the owner removes the selected poster text block
+    Then the collaborator no longer sees the poster text block
+
   Scenario: Invite someone after writing a title
     Given I am a registered user who is logged in
     When I visit FutureMe

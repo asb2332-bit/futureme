@@ -110,6 +110,7 @@ export class MessageCollaboration {
 
   stopCapturing() { this.undoManager.stopCapturing(); }
   undo() { this.undoManager.undo(); }
+  redo() { this.undoManager.redo(); }
 
   textFor(id) {
     if (id === "message") return this.message;
