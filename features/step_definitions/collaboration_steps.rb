@@ -199,6 +199,71 @@ def expect_shared_collaboration_poster
   expect(page).to have_css("#poster-preview img[alt='Capsule image']", wait: 10)
 end
 
+When("the owner tries to delete the title block and clears its title") do
+  using_session(:collaboration_owner) do
+    creation_step("design")
+    find("#poster-preview [aria-label='Title']").click
+    find("body").send_keys(:delete)
+    expect(page).to have_css("#poster-preview [aria-label='Title']", visible: true)
+    creation_step("collaborate")
+    fill_in "title-input", with: ""
+    expect(page).to have_css("#collaboration-status", text: "Poster saved.", visible: true, wait: 10)
+  end
+end
+
+Then("both editors see a visible blank title block") do
+  [:collaboration_owner, :collaboration_editor].each do |session|
+    using_session(session) do
+      expect(page).to have_field("title-input", with: "", visible: :all, wait: 10)
+      expect(page).to have_css("#poster-preview [aria-label='Title']", visible: :all)
+    end
+  end
+end
+
+When("the collaborator replaces the title with {string}") do |title|
+  using_session(:collaboration_editor) do
+    creation_step("collaborate")
+    fill_in "title-input", with: title
+    expect(page).to have_css("#collaboration-status", text: "Poster saved.", visible: true, wait: 10)
+  end
+end
+
+Then("both editors see the title {string}") do |title|
+  [:collaboration_owner, :collaboration_editor].each do |session|
+    using_session(session) do
+      expect(page).to have_field("title-input", with: title, visible: :all, wait: 10)
+      find(".create-steps [data-show-step='design']").click
+      expect(page).to have_css("#poster-preview [aria-label='Title']", text: title, visible: true)
+    end
+  end
+end
+
+When("the owner adds a poster text block") do
+  using_session(:collaboration_owner) do
+    creation_step("design")
+    click_button "Add text"
+    expect(page).to have_css("#poster-preview [aria-label='Text block']", wait: 10)
+  end
+end
+
+When("the collaborator writes {string} in the poster text block") do |text|
+  using_session(:collaboration_editor) do
+    editor = find("#poster-preview [aria-label='Text block'] .poster-text-editor")
+    editor.double_click
+    page.execute_script(<<~JS, editor, text)
+      arguments[0].innerText = arguments[1];
+      arguments[0].dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: arguments[1] }));
+    JS
+    expect(page).to have_css("#collaboration-status", text: "Poster saved.", visible: true, wait: 10)
+  end
+end
+
+Then("the owner sees {string} in the poster text block") do |text|
+  using_session(:collaboration_owner) do
+    expect(page).to have_css("#poster-preview [aria-label='Text block']", text: text, wait: 10)
+  end
+end
+
 When("the owner changes the poster title, theme, extra text, and geometry") do
   using_session(:collaboration_owner) do
     fill_in "title-input", with: "Shared poster title"

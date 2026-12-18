@@ -20,6 +20,19 @@ Feature: Live draft collaboration
     When the owner adds a recipient and seals the shared draft
     Then the sealed capsule sends the recipient output
 
+  Scenario: A title block survives clearing and deleting attempts
+    Given an owner and accepted collaborator are signed in to a shared draft
+    When the owner tries to delete the title block and clears its title
+    Then both editors see a visible blank title block
+    When the collaborator replaces the title with "A restored title"
+    Then both editors see the title "A restored title"
+
+  Scenario: Collaborators retain line breaks in a poster text block
+    Given an owner and accepted collaborator are signed in to a shared draft
+    When the owner adds a poster text block
+    And the collaborator writes "First line\nSecond line" in the poster text block
+    Then the owner sees "First line\nSecond line" in the poster text block
+
   Scenario: Invite someone after writing a title
     Given I am a registered user who is logged in
     When I visit FutureMe
