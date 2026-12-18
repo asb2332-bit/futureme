@@ -6,15 +6,6 @@ module CollaborationBrowserTest
 
   module_function
 
-  def server_port
-    @server_port ||= begin
-      server = TCPServer.new("127.0.0.1", 0)
-      server.addr[1]
-    ensure
-      server&.close
-    end
-  end
-
   def wait_for_gateway(pid, log_path)
     Timeout.timeout(10) do
       loop do
@@ -47,9 +38,6 @@ end
 Before("@collaboration") do
   raise "Collaboration browser test must use the Rails test environment" unless Rails.env.test?
 
-  Capybara.server_host = "localhost"
-  Capybara.server_port = CollaborationBrowserTest.server_port
-  Capybara.app_host = "http://localhost:#{Capybara.server_port}"
   log_path = Rails.root.join("tmp", "collaboration-browser-gateway-#{Process.pid}.log")
   environment = {
     "NODE_ENV" => "test",
@@ -58,7 +46,7 @@ Before("@collaboration") do
     "POSTGRES_DB" => "futureme_test",
     "COLLABORATION_BIND_HOST" => "127.0.0.1",
     "COLLABORATION_PORT" => CollaborationBrowserTest::GATEWAY_PORT.to_s,
-    "COLLABORATION_VERIFY_URL" => "http://localhost:#{Capybara.server_port}/api/collaboration/verify",
+    "COLLABORATION_VERIFY_URL" => "http://#{Capybara.server_host}:#{Capybara.server_port}/api/collaboration/verify",
     "COLLABORATION_ORIGIN" => nil
   }
   @collaboration_gateway_log = log_path
@@ -71,7 +59,6 @@ After("@collaboration") do
   CollaborationBrowserTest.stop_gateway(@collaboration_gateway_pid) if @collaboration_gateway_pid
   # Keep the gateway log when this browser proof fails; it is under tmp/.
   File.delete(@collaboration_gateway_log) if @collaboration_gateway_log && File.exist?(@collaboration_gateway_log) && ENV["KEEP_COLLABORATION_GATEWAY_LOG"] != "1"
-  Capybara.app_host = nil
 end
 
 def collaboration_login(email)

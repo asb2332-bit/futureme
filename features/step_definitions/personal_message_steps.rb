@@ -1,13 +1,11 @@
 Before("@personal_messages") do
-  @previous_browser_settings = [Capybara.app_host, Capybara.server_host, Capybara.server_port]
-  Capybara.server_host = "127.0.0.1"
-  Capybara.server_port = CollaborationBrowserTest.server_port
+  @previous_app_host = Capybara.app_host
   # The isolated browser should never connect to the user's development gateway on port 3001.
   Capybara.app_host = "http://futureme-test.localhost:#{Capybara.server_port}"
 end
 
 After("@personal_messages") do
-  Capybara.app_host, Capybara.server_host, Capybara.server_port = @previous_browser_settings
+  Capybara.app_host = @previous_app_host
 end
 
 Given("two collaborators open the same draft in separate test sessions") do

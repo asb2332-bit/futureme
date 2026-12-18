@@ -1,5 +1,13 @@
 require 'capybara/cucumber'
 require 'selenium-webdriver'
+require 'socket'
+
+# Every browser session must use the same Rails server; collaboration's gateway
+# verifies against this address.
+test_server = TCPServer.new('127.0.0.1', 0)
+Capybara.server_host = '127.0.0.1'
+Capybara.server_port = test_server.addr[1]
+test_server.close
 
 # Chrome 158 rejects the wildcard storage origin used by Capybara 3.40.
 module ChromeResetFallback
