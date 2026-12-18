@@ -112,6 +112,7 @@ rescue Timeout::Error
 end
 
 def append_concurrency_title(edit)
+  creation_step("collaborate")
   input = find_field("title-input")
   page.execute_script("arguments[0].value += arguments[1]; arguments[0].dispatchEvent(new Event('input', { bubbles: true }))", input, edit)
 end
@@ -129,6 +130,7 @@ end
 Then("every connected account sees all title edits") do
   [:owner, :first, :second, :third].each do |name|
     using_session(@concurrency_sessions.fetch(name)) do
+      find(".create-steps [data-show-step='design']").click
       @concurrency_title_edits.each do |edit|
         expect(page).to have_css("#poster-preview [aria-label='Title']", text: edit, wait: 10)
       end
@@ -136,6 +138,7 @@ Then("every connected account sees all title edits") do
   end
   using_session(@concurrency_sessions[:first]) do
     within_window(@concurrency_duplicate_tab) do
+      find(".create-steps [data-show-step='design']").click
       @concurrency_title_edits.each do |edit|
         expect(page).to have_css("#poster-preview [aria-label='Title']", text: edit, wait: 10)
       end

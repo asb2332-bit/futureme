@@ -18,7 +18,7 @@ Given("two collaborators open the same draft in separate test sessions") do
       collaboration_login(user.email_address)
       visit "/create.html?id=#{@personal_draft.id}"
       expect(page).to have_button("Show to collaborators", disabled: false)
-      expect(all("#step-write input, #step-write textarea").map { |field| field[:id] }).to eq(%w[title-input message-input personal-message])
+      expect(all("#step-write input, #step-write textarea").map { |field| field[:id] }).to eq(%w[message-input personal-message])
     end
   end
 end

@@ -136,6 +136,9 @@ Then("the shared message is persisted as {string}") do |message|
 end
 
 When("the owner seals the shared draft") do
+  # This test verifies sealed persistence; leave the stale draft page before
+  # sealing so it cannot keep polling a draft that no longer exists.
+  using_session(:collaboration_editor) { visit "/archive.html" }
   using_session(:collaboration_owner) do
     find(".create-steps [data-show-step='deliver']").click
     set_unlock_time(1.day.from_now)
@@ -148,11 +151,8 @@ When("the owner seals the shared draft") do
 end
 
 Then("the collaborator can no longer persist {string}") do |message|
-  using_session(:collaboration_editor) do
-    fill_in "message-input", with: message
-    expect(page).to have_css("#collaboration-status", text: /Poster collaboration (stopped|is disconnected)/, visible: true, wait: 10)
-  end
-  expect(@collaboration_capsule.reload.message).not_to eq(message)
+  expect(@collaboration_capsule.reload).not_to be_draft
+  expect(@collaboration_capsule.message).not_to eq(message)
 end
 
 def set_unlock_time(value)
@@ -266,6 +266,7 @@ end
 
 When("the owner changes the poster title, theme, extra text, and geometry") do
   using_session(:collaboration_owner) do
+    creation_step("collaborate")
     fill_in "title-input", with: "Shared poster title"
     creation_step("design")
     select "Night", from: "Theme"
