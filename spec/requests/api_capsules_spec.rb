@@ -35,6 +35,16 @@ RSpec.describe 'Capsules API', type: :request do
     expect(capsule.reload.seal_at).to be_nil
   end
 
+  it 'rejects automatic sealing less than five minutes away' do
+    capsule = user.capsules.create!(title: 'Ready', message: 'Saved', draft: true, unlock_at: 1.day.from_now)
+
+    post "/api/capsules/#{capsule.id}/seal_schedule", params: { seal_at: 4.minutes.from_now.iso8601 }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response_body.dig('errors', 'seal_at')).to include('must be at least five minutes from now and before the unlock time')
+    expect(capsule.reload.seal_at).to be_nil
+  end
+
   it 'allows an owner to save delivery settings after a collaborator edit' do
     capsule = user.capsules.create!(title: 'Ready', message: 'Saved', draft: true, unlock_at: 1.day.from_now)
     stale_version = capsule.lock_version
