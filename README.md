@@ -119,7 +119,14 @@ In production, run `bin/rails capsules:notify_recipients` every minute. Capsule 
 ```sh
 bundle exec rspec
 bundle exec cucumber
+npm test
 ```
+
+- **RSpec** covers Rails models, requests, authorization, and persistence.
+- **Cucumber** runs headless-Chrome browser flows, including multi-user collaboration.
+- **`npm test`** covers Yjs collaboration/client behavior and `gateway.mjs` (validation, merging, connection limits, revocation, and reconnection).
+
+The Postgres-backed gateway integration tests run when `COLLABORATION_INTEGRATION_DATABASE_URL` is set; otherwise they are skipped.
 
 ## Product limits
 
